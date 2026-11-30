@@ -7,6 +7,7 @@
     - amzn2023cis_rule_2_3_1
   tags:
     - level1-server
+    - automated
     - patch
     - telnet
     - rule_2.3.1
@@ -22,6 +23,7 @@
     - amzn2023cis_rule_2_3_2
   tags:
     - level1-server
+    - automated
     - patch
     - ldap
     - rule_2.3.2
@@ -37,6 +39,7 @@
     - amzn2023cis_rule_2_3_3
   tags:
     - level1-server
+    - automated
     - patch
     - ftp
     - rule_2.3.3

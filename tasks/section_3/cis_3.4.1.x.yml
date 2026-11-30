@@ -6,6 +6,7 @@
     - amzn2023cis_firewall == 'nftables'
   tags:
     - level2-server
+    - automated
     - patch
     - nftables
     - rule_3.4.1.1
@@ -20,6 +21,7 @@
   when: amzn2023cis_rule_3_4_1_2
   tags:
     - level2-server
+    - automated
     - patch
     - firewalld
     - nftables
@@ -29,13 +31,16 @@
       when: amzn2023cis_firewall == 'nftables'
       ansible.builtin.systemd:
         name: firewalld
+        state: "{{ 'stopped' if 'firewalld' in ansible_facts['packages'] else omit }}"
         masked: true
 
     - name: 3.4.1.2 | PATCH | Ensure a single firewall configuration utility is in use | firewalld
       when: amzn2023cis_firewall == 'firewalld'
       ansible.builtin.systemd:
         name: nftables
+        state: "{{ 'stopped' if 'nftables' in ansible_facts['packages'] else omit }}"
         masked: true
+      register: discovered_nftables_unit_stop
 
     - name: 3.4.1.2 | PATCH | Ensure a single firewall configuration utility is in use | package installed
       ansible.builtin.package:
@@ -43,7 +48,9 @@
         state: installed
 
     - name: 3.4.1.2 | PATCH | Ensure a single firewall configuration utility is in use | firewall started and enabled
+      when: not ansible_check_mode or amzn2023cis_firewall in ansible_facts['packages']
       ansible.builtin.systemd:
         name: '{{ amzn2023cis_firewall }}'
         enabled: true
-        state: started
+        masked: false
+        state: "{{ 'restarted' if (discovered_nftables_unit_stop.status | default({})).ActiveState | default('') == 'active' else 'started' }}"

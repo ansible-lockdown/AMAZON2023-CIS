@@ -38,11 +38,12 @@
     - name: Ensure root password is set
       ansible.builtin.shell: |
         set -o pipefail
-        passwd -S root | grep "Password set"
+        LC_ALL=C passwd -S root | grep "Password set"
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
+      failed_when: discovered_root_passwd_set.rc not in [ 0, 1 ]
       register: discovered_root_passwd_set
 
     - name: Ensure root password is set

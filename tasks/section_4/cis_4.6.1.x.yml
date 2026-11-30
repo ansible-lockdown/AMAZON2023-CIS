@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_4_6_1_1
   tags:
     - level1-server
+    - automated
     - patch
     - password
     - rule_4.6.1.1
@@ -22,7 +23,7 @@
     - name: 4.6.1.1 | AUDIT | Ensure password expiration is 365 days or less | Get existing users PASS_MAX_DAYS
       ansible.builtin.shell: |
         set -o pipefail
-        awk -F: '(/^[^:]+:[^!*]/ && ($5> {{ amzn2023cis_pass_max_days }} || $5< {{ amzn2023cis_pass_max_days }} || $5 == -1)){print $1}' /etc/shadow
+        awk -F: '(/^[^:]+:[^!*]/ && ($5> {{ amzn2023cis_pass_max_days }} || $5< {{ amzn2023cis_pass_min_days }} || $5 == -1)){print $1}' /etc/shadow
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -33,17 +34,19 @@
     - name: 4.6.1.1 | PATCH | Ensure password expiration is 365 days or less | Set existing users PASS_MAX_DAYS
       when:
         - discovered_max_days.stdout_lines | length > 0
-        - item in prelim_interactive_usernames.stdout
+        - item in prelim_interactive_usernames.stdout_lines
         - amzn2023cis_force_user_maxdays
       ansible.builtin.user:
         name: '{{ item }}'
         password_expire_max: "{{ amzn2023cis_pass_max_days }}"
+        create_home: false
       loop: '{{ discovered_max_days.stdout_lines }}'
 
 - name: 4.6.1.2 | PATCH | Ensure minimum days between password changes is configured
   when: amzn2023cis_rule_4_6_1_2
   tags:
     - level1-server
+    - automated
     - patch
     - password
     - rule_4.6.1.2
@@ -60,7 +63,11 @@
         line: PASS_MIN_DAYS {{ amzn2023cis_pass_min_days }}
 
     - name: 4.6.1.2 | AUDIT | Ensure minimum days between password changes is configured | Get existing users PASS_MIN_DAYS
-      ansible.builtin.shell: "awk -F: '/^[^:]+:[^!*]/ && $4< {{ amzn2023cis_pass_min_days }} {print $1}' /etc/shadow"
+      ansible.builtin.shell: |
+        set -o pipefail
+        awk -F: '/^[^:]+:[^!*]/ && $4< {{ amzn2023cis_pass_min_days }} {print $1}' /etc/shadow
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
       failed_when: false
@@ -69,17 +76,19 @@
     - name: 4.6.1.2 | PATCH | Ensure minimum days between password changes is configured | Set existing users PASS_MIN_DAYS
       when:
         - discovered_min_days.stdout_lines | length > 0
-        - item in prelim_interactive_usernames.stdout
+        - item in prelim_interactive_usernames.stdout_lines
         - amzn2023cis_force_user_mindays
       ansible.builtin.user:
         name: '{{ item }}'
         password_expire_min: "{{ amzn2023cis_pass_min_days }}"
+        create_home: false
       loop: '{{ discovered_min_days.stdout_lines }}'
 
 - name: 4.6.1.3 | PATCH | Ensure password expiration warning days is 7 or more
   when: amzn2023cis_rule_4_6_1_3
   tags:
     - level1-server
+    - automated
     - patch
     - password
     - rule_4.6.1.3
@@ -96,7 +105,11 @@
         line: PASS_WARN_AGE {{ amzn2023cis_pass_warn_age }}
 
     - name: 4.6.1.3 | AUDIT | Ensure password expiration warning days is 7 or more | Get existing users WARN_DAYS
-      ansible.builtin.shell: "awk -F: '/^[^:]+:[^!*]/ && $6< {{ amzn2023cis_pass_warn_age }} {print $1}' /etc/shadow"
+      ansible.builtin.shell: |
+        set -o pipefail
+        awk -F: '/^[^:]+:[^!*]/ && $6< {{ amzn2023cis_pass_warn_age }} {print $1}' /etc/shadow
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
       failed_when: false
@@ -105,7 +118,7 @@
     - name: 4.6.1.3 | PATCH | Ensure password expiration warning days is 7 or more | Set existing users WARN_DAYS
       when:
         - discovered_warn_days.stdout_lines | length > 0
-        - item in prelim_interactive_usernames.stdout
+        - item in prelim_interactive_usernames.stdout_lines
         - amzn2023cis_force_user_warnage
       ansible.builtin.command: chage --warndays {{ amzn2023cis_pass_warn_age }} {{ item }}
       changed_when: true
@@ -115,6 +128,7 @@
   when: amzn2023cis_rule_4_6_1_4
   tags:
     - level1-server
+    - automated
     - patch
     - password
     - rule_4.6.1.4
@@ -127,7 +141,7 @@
     - name: 4.6.1.4 | AUDIT | Ensure inactive password lock is 30 days or less | Check current settings
       ansible.builtin.shell: |
         set -o pipefail
-        useradd -D | grep INACTIVE={{ amzn2023cis_inactivelock_lock_days }} | cut -f2 -d=
+        useradd -D | grep -E '^INACTIVE={{ amzn2023cis_inactivelock_lock_days }}$' | cut -f2 -d=
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -136,14 +150,14 @@
       register: discovered_inactive_settings
 
     - name: 4.6.1.4 | PATCH | Ensure inactive password lock is 30 days or less | Set default inactive setting
+      when: discovered_inactive_settings.stdout | length == 0
       ansible.builtin.command: useradd -D -f {{ amzn2023cis_inactivelock_lock_days }}
       changed_when: true
-      when: discovered_inactive_settings.stdout | length == 0
 
     - name: 4.6.1.4 | AUDIT | Ensure inactive password lock is 30 days or less | Getting user list
       ansible.builtin.shell: |
         set -o pipefail
-        awk -F: '/^[^#:]+:[^\!\*:]*:[^:]*:[^:]*:[^:]*:[^:]*:(\s*|-1|3[1-9]|[4-9][0-9]|[1-9][0-9][0-9]+):[^:]*:[^:]*\s*$/ {print $1}' /etc/shadow
+        awk -F: -v days={{ amzn2023cis_inactivelock_lock_days | int }} '$1 !~ /^#/ && $2 !~ /[!*]/ && ($7 == "" || $7 < 0 || $7 > days) {print $1}' /etc/shadow
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -159,6 +173,7 @@
   when: amzn2023cis_rule_4_6_1_5
   tags:
     - level1-server
+    - automated
     - patch
     - rule_4.6.1.5
     - NIST800-53R5_CM-1
@@ -168,7 +183,11 @@
     - NIST800-53R5_IA-5
   block:
     - name: 4.6.1.5 | AUDIT | Ensure all users last password change date is in the past | Get current date in Unix Time
-      ansible.builtin.command: echo $(($(date --utc --date "$1" +%s)/86400))
+      ansible.builtin.shell: |
+        set -o pipefail
+        echo $(($(date --utc --date "$1" +%s)/86400))
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       failed_when: false
       check_mode: false
@@ -177,7 +196,7 @@
     - name: 4.6.1.5 | AUDIT | Ensure all users last password change date is in the past | Get list of users with last changed pw date in the future
       ansible.builtin.shell: |
         set -o pipefail
-        cat /etc/shadow | awk -F: '{if($3>{{ discovered_current_unix_time.stdout }})print$1}'
+        cat /etc/shadow | awk -F: '{if($2 ~ /^\$.+\$/ && $3>{{ discovered_current_unix_time.stdout }})print$1}'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false

@@ -6,6 +6,7 @@
     - "'xorg-x11-server-common' in ansible_facts['packages']"
   tags:
     - level2-server
+    - automated
     - patch
     - x11
     - rule_2.2.1
@@ -20,6 +21,7 @@
     - not amzn2023cis_avahi_server
   tags:
     - level1-server
+    - automated
     - patch
     - avahi
     - rule_2.2.2
@@ -35,6 +37,7 @@
     - amzn2023cis_rule_2_2_3
   tags:
     - level1-server
+    - automated
     - patch
     - cups
     - rule_2.2.3
@@ -49,6 +52,7 @@
     - amzn2023cis_rule_2_2_4
   tags:
     - level1-server
+    - automated
     - patch
     - dhcp
     - rule_2.2.4
@@ -63,6 +67,7 @@
     - amzn2023cis_rule_2_2_5
   tags:
     - level1-server
+    - automated
     - patch
     - dns
     - rule_2.2.5
@@ -77,6 +82,7 @@
     - amzn2023cis_rule_2_2_6
   tags:
     - level1-server
+    - automated
     - patch
     - vsftpd
     - rule_2.2.6
@@ -91,6 +97,7 @@
     - amzn2023cis_rule_2_2_7
   tags:
     - level1-server
+    - automated
     - patch
     - tftp
     - rule_2.2.7
@@ -103,6 +110,7 @@
   when: amzn2023cis_rule_2_2_8
   tags:
     - level1-server
+    - automated
     - patch
     - httpd
     - nginx
@@ -119,13 +127,16 @@
     - name: 2.2.8 | PATCH | Ensure a web server is not installed | Remove nginx server
       when: not amzn2023cis_nginx_server
       ansible.builtin.package:
-        name: nginx
+        name:
+          - nginx
+          - nginx-plus
         state: absent
 
 - name: 2.2.9 | PATCH | Ensure IMAP and POP3 server is not installed
   when: amzn2023cis_rule_2_2_9
   tags:
     - level1-server
+    - automated
     - patch
     - dovecot
     - imap
@@ -151,6 +162,7 @@
     - amzn2023cis_rule_2_2_10
   tags:
     - level1-server
+    - automated
     - patch
     - samba
     - rule_2.2.10
@@ -165,6 +177,7 @@
     - amzn2023cis_rule_2_2_11
   tags:
     - level1-server
+    - automated
     - patch
     - squid
     - rule_2.2.11
@@ -179,6 +192,7 @@
     - amzn2023cis_rule_2_2_12
   tags:
     - level1-server
+    - automated
     - patch
     - snmp
     - rule_2.2.12
@@ -206,6 +220,7 @@
     - amzn2023cis_rule_2_2_13
   tags:
     - level1-server
+    - automated
     - patch
     - telnet
     - rule_2.2.13
@@ -220,6 +235,7 @@
     - amzn2023cis_rule_2_2_14
   tags:
     - level1-server
+    - automated
     - patch
     - dnsmasq
     - rule_2.2.14
@@ -235,6 +251,7 @@
     - amzn2023cis_rule_2_2_15
   tags:
     - level1-server
+    - automated
     - patch
     - postfix
     - rule_2.2.15
@@ -251,6 +268,7 @@
   when: amzn2023cis_rule_2_2_16
   tags:
     - level1-server
+    - automated
     - patch
     - nfs
     - services
@@ -265,9 +283,12 @@
         state: absent
 
     - name: 2.2.16 | PATCH | Ensure nfs-utils is not installed or the nfs-server service is masked | mask service
-      when: amzn2023cis_nfs_server == "mask"
+      when:
+        - amzn2023cis_nfs_server == "mask"
+        - not system_is_container
       ansible.builtin.systemd:
         name: nfs-server
+        state: "{{ ('nfs-utils' in ansible_facts['packages']) | ternary('stopped', omit) }}"
         masked: true
         daemon_reload: true
 
@@ -277,6 +298,7 @@
   when: amzn2023cis_rule_2_2_17
   tags:
     - level1-server
+    - automated
     - patch
     - rpc
     - rule_2.2.17
@@ -290,16 +312,22 @@
         state: absent
 
     - name: 2.2.17 | PATCH | Ensure rpcbind is not installed or the rpcbind services are masked | mask socket
-      when: amzn2023cis_rpc_server == "mask"
+      when:
+        - amzn2023cis_rpc_server == "mask"
+        - not system_is_container
       ansible.builtin.systemd:
         name: rpcbind.socket
+        state: "{{ ('rpcbind' in ansible_facts['packages']) | ternary('stopped', omit) }}"
         masked: true
         daemon_reload: true
 
     - name: 2.2.17 | PATCH | Ensure rpcbind is not installed or the rpcbind services are masked | mask service
-      when: amzn2023cis_rpc_server == "mask"
+      when:
+        - amzn2023cis_rpc_server == "mask"
+        - not system_is_container
       ansible.builtin.systemd:
         name: rpcbind.service
+        state: "{{ ('rpcbind' in ansible_facts['packages']) | ternary('stopped', omit) }}"
         masked: true
         daemon_reload: true
 
@@ -309,6 +337,7 @@
   when: amzn2023cis_rule_2_2_18
   tags:
     - level1-server
+    - automated
     - patch
     - rsync
     - rule_2.2.18
@@ -322,8 +351,11 @@
         state: absent
 
     - name: 2.2.18 | PATCH | Ensure rsync-daemon is not installed or the rsyncd service is masked | mask service
-      when: amzn2023cis_rsync_server == "mask"
+      when:
+        - amzn2023cis_rsync_server == "mask"
+        - not system_is_container
       ansible.builtin.systemd:
         name: rsyncd
+        state: "{{ ('rsync-daemon' in ansible_facts['packages']) | ternary('stopped', omit) }}"
         masked: true
         daemon_reload: true

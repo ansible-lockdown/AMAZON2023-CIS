@@ -11,16 +11,10 @@
         path: /sys/firmware/efi
       register: prelim_efi_boot
 
-    - name: PRELIM | AUDIT | Set legacy boot and grub path | Bios
+    - name: PRELIM | AUDIT | Set legacy boot | Bios
       when: not prelim_efi_boot.stat.exists
       ansible.builtin.set_fact:
         amzn2023cis_legacy_boot: true
-        grub2_path: /etc/grub2.cfg
-
-    - name: PRELIM | AUDIT | Set grub fact | UEFI
-      when: prelim_efi_boot.stat.exists
-      ansible.builtin.set_fact:
-        grub2_path: /etc/grub2-efi.cfg
 
 - name: Include pre-remediation audit tasks
   when:
@@ -33,7 +27,7 @@
   tags: always
   ansible.builtin.shell: |
     set -o pipefail
-    grep -E -v '^(root|halt|sync|shutdown)' /etc/passwd | awk -F: '(!index($7, "sbin/nologin") && $7 != "/bin/nologin" && $7 != "/bin/false") { print $1 }'
+    grep -E -v '^(root|halt|sync|shutdown):' /etc/passwd | awk -F: '($7 !~ /(nologin|false)$/ && $7 != "/dev/null") { print $1 }'
   args:
     executable: "{{ amzn2023cis_shell_executable }}"
   changed_when: false
@@ -44,7 +38,7 @@
   tags: always
   ansible.builtin.shell: |
     set -o pipefail
-    grep -E -v '^(root|halt|sync|shutdown)' /etc/passwd | awk -F: '(!index($7, "sbin/nologin") && $7 != "/bin/nologin" && $7 != "/bin/false") { print $6 }'
+    grep -E -v '^(root|halt|sync|shutdown):' /etc/passwd | awk -F: '($7 !~ /(nologin|false)$/ && $7 != "/dev/null") { print $6 }'
   args:
     executable: "{{ amzn2023cis_shell_executable }}"
   changed_when: false
@@ -110,15 +104,16 @@
         current_crypto_policy: "{{ prelim_system_wide_crypto_policy.stdout.split(':')[0] }}"
 
     - name: PRELIM | Gather system-wide crypto-policy module | set fact system policy submodule
+      when: "':' in prelim_system_wide_crypto_policy.stdout"
       ansible.builtin.set_fact:
         current_crypto_module: "{{ prelim_system_wide_crypto_policy.stdout.split(':')[1] }}"
-      when: "':' in prelim_system_wide_crypto_policy.stdout"
 
 - name: PRELIM | if systemd coredump
-  when: amzn2023cis_rule_1_5_3
+  when: amzn2023cis_rule_1_5_3 or amzn2023cis_rule_1_5_4
   tags:
     - level1-server
     - rule_1.5.3
+    - rule_1.5.4
     - systemd
   ansible.builtin.stat:
     path: /etc/systemd/coredump.conf
@@ -142,13 +137,30 @@
       check_mode: false
       register: prelim_mount_output
 
+    - name: PRELIM | AUDIT | Retrieve mount options - read fstab entries
+      ansible.builtin.command: awk '$1 !~ /^#/ && NF >= 4 {print $1, $2, $3, $4, $5 + 0, $6 + 0}' /etc/fstab
+      changed_when: false
+      check_mode: false
+      register: prelim_fstab_entries
+
     - name: PRELIM | AUDIT | Retrieve mount options - build fact  # This is inherited and used in mountpoints tasks
       ansible.builtin.set_fact:
         prelim_mount_point_fs_and_options: >-
+          {%- set fstab = {} -%}
+          {%- for line in prelim_fstab_entries.stdout_lines -%}
+          {%- set f = line.split() -%}
+          {%- set _ = fstab.update({f[1]: {'src': f[0], 'fs_type': f[2], 'options': f[3].split(','), 'dump': f[4], 'passno': f[5]}}) -%}
+          {%- endfor -%}
           {%- set prelim_mount_point_fs_and_options = {} -%}
           {%- for line in prelim_mount_output.stdout_lines -%}
           {%- set fields = line.split() -%}
-          {%- set _ = prelim_mount_point_fs_and_options.update({fields[1]: {'src': fields[0], 'fs_type': fields[2], 'original_options': fields[3][1:-1].split(','), 'options': fields[3][1:-1].split(',')}}) -%}
+          {%- set kernel_options = fields[3][1:-1].split(',') -%}
+          {%- if fields[1] in fstab -%}
+          {%- set entry = fstab[fields[1]] -%}
+          {%- set _ = prelim_mount_point_fs_and_options.update({fields[1]: {'src': entry['src'], 'fs_type': entry['fs_type'], 'dump': entry['dump'], 'passno': entry['passno'], 'original_options': kernel_options | intersect(entry['options']), 'options': entry['options']}}) -%}
+          {%- else -%}
+          {%- set _ = prelim_mount_point_fs_and_options.update({fields[1]: {'src': fields[0], 'fs_type': fields[2], 'dump': '0', 'passno': '0', 'original_options': kernel_options, 'options': kernel_options}}) -%}
+          {%- endif -%}
           {%- endfor -%}
           {{ prelim_mount_point_fs_and_options }}
 
@@ -158,7 +170,9 @@
         msg: '{{ prelim_mount_point_fs_and_options }}'
 
 - name: PRELIM | AUDIT | Section 1.1.2.1 | Discover how /tmp is mounted
-  when: amzn2023cis_tmp_svc == 'auto'
+  when:
+    - amzn2023cis_tmp_svc == 'auto'
+    - not system_is_container
   tags: always
   ansible.builtin.systemd_service:
     name: tmp.mount
@@ -169,8 +183,8 @@
   tags: always
   ansible.builtin.set_fact:
     prelim_tmp_svc: >-
-      {{ (prelim_tmp_mount_source.status.ActiveState == 'active' and
-          prelim_tmp_mount_source.status.SourcePath | default('') != '/etc/fstab')
+      {{ ((prelim_tmp_mount_source.status | default({})).ActiveState | default('') == 'active' and
+          (prelim_tmp_mount_source.status | default({})).SourcePath | default('') != '/etc/fstab')
          if amzn2023cis_tmp_svc == 'auto'
          else amzn2023cis_tmp_svc | bool }}
 
@@ -190,13 +204,6 @@
     name: acl
     state: present
   become: true
-
-- name: PRELIM | Update to latest gpg keys
-  when: amzn2023cis_rule_1_2_4
-  tags: always
-  ansible.builtin.package:
-    name: '{{ gpg_key_package }}'
-    state: latest
 
 - name: PRELIM | Section 4.1 | Configure cron
   when: amzn2023cis_rule_4_1_1
@@ -219,8 +226,10 @@
     path: '{{ amzn2023cis_sshd_config_file }}'
     owner: root
     group: root
-    mode: u-x,o-rwx
+    mode: u-x,go-rwx
     state: touch
+    access_time: preserve
+    modification_time: preserve
 
 - name: PRELIM | Section 4.2 | SSH - Identify files in sshd_config.d Dir
   when: "'openssh-server' in ansible_facts['packages']"
@@ -243,7 +252,11 @@
     - rule_4.3.4
     - sudo
     - patch
-  ansible.builtin.shell: find /etc/sudoers /etc/sudoers.d/ -type f ! -name '*~' ! -name '*.*'
+  ansible.builtin.shell: |
+    set -o pipefail
+    find /etc/sudoers /etc/sudoers.d/ -type f ! -name '*~' ! -name '*.*'
+  args:
+    executable: "{{ amzn2023cis_shell_executable }}"
   changed_when: false
   failed_when: false
   check_mode: false
@@ -267,6 +280,7 @@
         fail_msg: You still have the default name for your authselect profile
 
     - name: PRELIM | AUDIT | Check authselect profile is selected
+      when: not ansible_check_mode or 'authselect' in ansible_facts['packages']
       ansible.builtin.shell: |
         set -o pipefail
         authselect current | head -1 | awk '{print $NF}'
@@ -274,10 +288,6 @@
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
-      # authselect exits 2 with "No existing configuration detected." when no
-      # profile is selected, which is a valid state - 4.4.1 creates one. Before
-      # set -o pipefail the pipeline returned awk's rc of 0 and this never
-      # surfaced, so the original [ 0, 1 ] was written against masked behaviour.
       failed_when: prelim_authselect_current_profile.rc not in [ 0, 1, 2 ]
       register: prelim_authselect_current_profile
 
@@ -332,6 +342,7 @@
   register: prelim_auditd_conf_files
 
 - name: PRELIM | Discover Interactive UID MIN and MIN from logins.def
+  when: discover_int_uid
   block:
     - name: PRELIM | Capture UID_MIN information from logins.def
       ansible.builtin.shell: |

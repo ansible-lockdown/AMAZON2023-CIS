@@ -24,7 +24,7 @@ After=swap.target
 What=tmpfs
 Where=/tmp
 Type=tmpfs
-Options=mode=1777,strictatime,{% if amzn2023cis_rule_1_1_2_2 %}nodev,{% endif %}{% if amzn2023cis_rule_1_1_2_4 %}nosuid,{% endif %}{% if amzn2023cis_rule_1_1_2_3 %}noexec{% endif %}
+Options=mode=1777,strictatime,nodev,nosuid{% if amzn2023cis_rule_1_1_2_3 %},noexec{% endif %}
 
 # Make 'systemctl enable tmp.mount' work:
 [Install]

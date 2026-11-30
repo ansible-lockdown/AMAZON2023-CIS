@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_5_1_3
   tags:
     - level1-server
+    - automated
     - patch
     - logfiles
     - rule_5.1.3
@@ -17,10 +18,50 @@
         recurse: true
       register: discovered_logfiles
 
-    - name: 5.1.3 | PATCH | Ensure all logfiles have appropriate permissions and ownership | change permissions
+    - name: 5.1.3 | AUDIT | Ensure all logfiles have appropriate permissions and ownership | get users and groups
+      ansible.builtin.getent:
+        database: '{{ item }}'
+      loop:
+        - passwd
+        - group
+
+    - name: 5.1.3 | PATCH | Ensure all logfiles have appropriate permissions and ownership | change permissions and ownership
       ansible.builtin.file:
         path: '{{ item.path }}'
-        mode: "{{ 'ug-x,o-wx' if (item.path | basename) is match('(lastlog|wtmp|btmp)([.-].*)?$') else 'u-x,g-wx,o-rwx' }}"
+        mode: "{{ 'ug-x,o-wx' if discovered_logfile_class == 'lastlog' else 'u-x,g-wx,o-rwx' }}"
+        owner: "{{ 'root' if discovered_logfile_set_owner | bool else omit }}"
+        group: "{{ 'root' if discovered_logfile_set_group | bool else omit }}"
+      vars:
+        discovered_logfile_name: '{{ item.path | basename }}'
+        discovered_logfile_owner: "{{ item.pw_name | default('') }}"
+        discovered_logfile_group: "{{ item.gr_name | default('') }}"
+        discovered_logfile_class: >-
+          {{ 'lastlog' if discovered_logfile_name is match('(lastlog([.].*)?|(wtmp|btmp)([.-].*)?)$')
+          else 'syslog' if discovered_logfile_name in ['secure', 'auth.log', 'syslog', 'messages']
+          else 'sssd' if discovered_logfile_name in ['SSSD', 'sssd']
+          else 'gdm' if discovered_logfile_name in ['gdm', 'gdm3']
+          else 'journal' if discovered_logfile_name is search('[.]journal~?$')
+          else 'other' }}
+        discovered_logfile_owner_primary_group: >-
+          {{ ansible_facts['getent_group'] | dict2items | selectattr('value.1', 'equalto', ansible_facts['getent_passwd'][discovered_logfile_owner][2])
+          | map(attribute='key') | first | default('') if discovered_logfile_owner in ansible_facts['getent_passwd'] else '' }}
+        discovered_logfile_other_fix: >-
+          {{ (item.uid >= min_int_uid | int or discovered_logfile_group is not search('(adm|root' ~ (('|' ~ discovered_logfile_owner_primary_group | regex_escape) if discovered_logfile_owner_primary_group | length > 0 else '') ~ ')'))
+          and ((ansible_facts['getent_group'][discovered_logfile_group][2] | default('')) | length > 0 or discovered_logfile_owner is not search('(syslog|root)')) }}
+        discovered_logfile_set_owner: >-
+          {{ discovered_logfile_owner != 'root' if discovered_logfile_class in ['lastlog', 'gdm', 'journal']
+          else discovered_logfile_owner not in ['syslog', 'root'] if discovered_logfile_class == 'syslog'
+          else discovered_logfile_owner | lower not in ['sssd', 'root'] if discovered_logfile_class == 'sssd'
+          else (discovered_logfile_other_fix | bool and item.uid >= min_int_uid | int) }}
+        discovered_logfile_set_group: >-
+          {{ discovered_logfile_group not in ['utmp', 'root'] if discovered_logfile_class == 'lastlog'
+          else discovered_logfile_group not in ['adm', 'root'] if discovered_logfile_class == 'syslog'
+          else discovered_logfile_group | lower not in ['sssd', 'root'] if discovered_logfile_class == 'sssd'
+          else discovered_logfile_group not in ['gdm', 'gdm3', 'root'] if discovered_logfile_class == 'gdm'
+          else discovered_logfile_group not in ['systemd-journal', 'root'] if discovered_logfile_class == 'journal'
+          else (discovered_logfile_other_fix | bool and discovered_logfile_group not in ['adm', 'root']) }}
+      failed_when: discovered_logfile_mode.state not in ['file', 'link', 'absent']
+      register: discovered_logfile_mode
       loop: '{{ discovered_logfiles.files }}'
       loop_control:
         label: '{{ item.path }}'

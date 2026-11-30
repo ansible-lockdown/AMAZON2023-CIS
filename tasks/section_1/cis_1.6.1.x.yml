@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_1_6_1_1
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.6.1.1
     - NIST800-53R5_AC-3
@@ -13,23 +14,44 @@
     state: present
 
 - name: 1.6.1.2 | PATCH | Ensure SELinux is not disabled in bootloader configuration
-  when: amzn2023cis_rule_1_6_1_2
+  when:
+    - amzn2023cis_rule_1_6_1_2
+    - not amzn2023cis_selinux_disable
   tags:
     - level1-server
+    - automated
     - scored
     - patch
     - rule_1.6.1.2
     - NIST800-53R5_SI-7
-  ansible.builtin.replace:
-    path: /etc/default/grub
-    regexp: '{{ item }}'
-    replace: ''
-  loop:
-    - selinux=0
-    - enforcing=0
-  register: discovered_selinux_grub_patch
-  ignore_errors: true  # noqa ignore-errors
-  notify: Grub2cfg
+  block:
+    - name: 1.6.1.2 | AUDIT | Ensure SELinux is not disabled in bootloader configuration | Check for grub defaults
+      ansible.builtin.stat:
+        path: /etc/default/grub
+      register: discovered_grub_defaults
+
+    - name: 1.6.1.2 | PATCH | Ensure SELinux is not disabled in bootloader configuration | Remove from grub defaults
+      when: discovered_grub_defaults.stat.exists
+      ansible.builtin.replace:
+        path: /etc/default/grub
+        regexp: '[ \t]*\b(?:selinux|enforcing)=0\b'
+        replace: ''
+      notify: Grub2cfg
+
+    - name: 1.6.1.2 | AUDIT | Ensure SELinux is not disabled in bootloader configuration | Get boot entry arguments
+      when: not system_is_container
+      ansible.builtin.command: grubby --info=ALL
+      changed_when: false
+      check_mode: false
+      register: discovered_grubby_selinux_args
+
+    - name: 1.6.1.2 | PATCH | Ensure SELinux is not disabled in bootloader configuration | Remove from boot entries
+      when:
+        - not system_is_container
+        - discovered_grubby_selinux_args.stdout is search('\\b(?:selinux|enforcing)=0\\b')
+      ansible.builtin.command: grubby --update-kernel=ALL --remove-args="selinux=0 enforcing=0"
+      changed_when: true
+      notify: Change_requires_reboot
 
 # State set to enforcing because control 1.6.1.5 requires enforcing to be set
 - name: 1.6.1.3 | PATCH | Ensure SELinux policy is configured
@@ -38,6 +60,7 @@
     - amzn2023cis_rule_1_6_1_3
   tags:
     - level1-server
+    - automated
     - selinux
     - patch
     - rule_1.6.1.3
@@ -54,6 +77,7 @@
     - amzn2023cis_rule_1_6_1_4
   tags:
     - level1-server
+    - automated
     - selinux
     - patch
     - rule_1.6.1.4
@@ -71,6 +95,7 @@
     - amzn2023cis_rule_1_6_1_5
   tags:
     - level2-server
+    - automated
     - selinux
     - patch
     - rule_1.6.1.5
@@ -81,10 +106,41 @@
     policy: '{{ amzn2023cis_selinux_pol }}'
     state: enforcing
 
+- name: 1.6.1.x | PATCH | Relabel the filesystem when SELinux is enabled from disabled
+  when:
+    - not amzn2023cis_selinux_disable
+    - not system_is_container
+    - amzn2023cis_rule_1_6_1_3 or amzn2023cis_rule_1_6_1_4 or amzn2023cis_rule_1_6_1_5
+    - ansible_facts['selinux']['status'] | default('') == 'disabled'
+  tags:
+    - level1-server
+    - automated
+    - selinux
+    - patch
+    - rule_1.6.1.3
+    - rule_1.6.1.4
+    - rule_1.6.1.5
+    - NIST800-53R5_AC-3
+  block:
+    - name: 1.6.1.x | PATCH | Relabel the filesystem when SELinux is enabled from disabled | Schedule a relabel at boot
+      ansible.builtin.file:
+        path: /.autorelabel
+        state: touch
+        owner: root
+        group: root
+        mode: u-x,go-rwx
+        modification_time: preserve
+        access_time: preserve
+
+    - name: 1.6.1.x | PATCH | Relabel the filesystem when SELinux is enabled from disabled | Reboot required
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
+
 - name: 1.6.1.6 | AUDIT | Ensure no unconfined services exist
   when: amzn2023cis_rule_1_6_1_6
   tags:
     - level1-server
+    - manual
     - audit
     - services
     - rule_1.6.1.6
@@ -120,6 +176,7 @@
     - "'setroubleshoot' in ansible_facts['packages']"
   tags:
     - level1-server
+    - automated
     - selinux
     - patch
     - rule_1.6.1.7
@@ -134,6 +191,7 @@
   when: amzn2023cis_rule_1_6_1_8
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.6.1.8
     - NIST800-53R5_SI-4

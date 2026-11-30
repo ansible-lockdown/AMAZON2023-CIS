@@ -1,11 +1,48 @@
 ---
 
+- name: 3.4.2.x | AUDIT | Discover whether the selected firewall is available
+  tags: always
+  ansible.builtin.set_fact:
+    discovered_firewall_available: >-
+      {{ amzn2023cis_firewall in ansible_facts['packages'] or
+         (not ansible_check_mode and (amzn2023cis_rule_3_4_1_2 or (amzn2023cis_firewall == 'nftables' and amzn2023cis_rule_3_4_1_1))) }}
+
+- name: 3.4.2.x | AUDIT | Warn when the selected firewall is not installed
+  when:
+    - not discovered_firewall_available
+    - amzn2023cis_rule_3_4_2_1 or amzn2023cis_rule_3_4_2_2 or amzn2023cis_rule_3_4_2_3 or amzn2023cis_rule_3_4_2_4 or
+      amzn2023cis_rule_3_4_2_6 or amzn2023cis_rule_3_4_2_7
+  tags:
+    - level2-server
+    - automated
+    - audit
+    - firewalld
+    - nftables
+    - rule_3.4.2.1
+    - rule_3.4.2.2
+    - rule_3.4.2.3
+    - rule_3.4.2.4
+    - rule_3.4.2.6
+    - rule_3.4.2.7
+  block:
+    - name: 3.4.2.x | AUDIT | Warn when the selected firewall is not installed | Warning
+      ansible.builtin.debug:
+        msg: Warning!! {{ amzn2023cis_firewall }} is not installed and 3.4.1.x is disabled, so the 3.4.2.x firewall rules were not applied
+
+    - name: 3.4.2.x | AUDIT | Warn when the selected firewall is not installed | Warning count
+      ansible.builtin.import_tasks:
+        file: warning_facts.yml
+      vars:
+        warn_control_id: 3.4.2.x
+
 - name: 3.4.2.1 | PATCH | Ensure firewalld default zone is set
   when:
     - amzn2023cis_firewall == "firewalld"
     - amzn2023cis_rule_3_4_2_1
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - firewalld
     - rule_3.4.2.1
@@ -15,7 +52,7 @@
     - name: 3.4.2.1 | AUDIT | Ensure firewalld default zone is set
       ansible.builtin.shell: |
         set -o pipefail
-        firewall-cmd --get-default-zone | grep {{ amzn2023cis_default_zone }}
+        firewall-cmd --get-default-zone | grep -Fx {{ amzn2023cis_default_zone }}
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -28,12 +65,14 @@
       ansible.builtin.command: firewall-cmd --set-default-zone="{{ amzn2023cis_default_zone }}"
       changed_when: true
 
-- name: 3.4.2.2 | AUDIT | Ensure at least one nftables table exists
+- name: 3.4.2.2 | PATCH | Ensure at least one nftables table exists
   when:
     - amzn2023cis_firewall == "nftables"
     - amzn2023cis_rule_3_4_2_2
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - nftables
     - rule_3.4.2.2
@@ -72,17 +111,20 @@
         warn_control_id: 3.4.2.2
 
     - name: 3.4.2.2 | PATCH | Ensure at least one nftables table exists | Create table if needed
-      when: amzn2023cis_nft_tables_autonewtable
+      when:
+        - amzn2023cis_nft_tables_autonewtable
+        - ('table inet ' ~ amzn2023cis_nft_tables_tablename) not in discovered_nft_tables.stdout_lines
       ansible.builtin.command: nft create table inet "{{ amzn2023cis_nft_tables_tablename }}"
-      failed_when: false
       changed_when: true
 
 - name: 3.4.2.3 | PATCH | Ensure nftables base chains exist
   when:
     - amzn2023cis_firewall == "nftables"
     - amzn2023cis_rule_3_4_2_3
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - nftables
     - rule_3.4.2.3
@@ -97,7 +139,7 @@
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
-      failed_when: false
+      failed_when: discovered_input_chains.rc not in [ 0, 1 ]
       register: discovered_input_chains
 
     - name: 3.4.2.3 | AUDIT | Ensure nftables base chains exist | Get current chains for FORWARD
@@ -108,7 +150,7 @@
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
-      failed_when: false
+      failed_when: discovered_forward_chains.rc not in [ 0, 1 ]
       register: discovered_forward_chains
 
     - name: 3.4.2.3 | AUDIT | Ensure nftables base chains exist | Get current chains for OUTPUT
@@ -119,8 +161,15 @@
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
-      failed_when: false
+      failed_when: discovered_output_chains.rc not in [ 0, 1 ]
       register: discovered_output_chains
+
+    - name: 3.4.2.3 | AUDIT | Ensure nftables base chains exist | Get chains in the role table
+      ansible.builtin.command: nft list table inet "{{ amzn2023cis_nft_tables_tablename }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_nft_role_chains.rc not in [ 0, 1 ]
+      register: discovered_nft_role_chains
 
     - name: 3.4.2.3 | AUDIT | Ensure nftables base chains exist | Display chains for review
       when: not amzn2023cis_nft_tables_autochaincreate
@@ -134,21 +183,25 @@
           - '{{ discovered_output_chains.stdout_lines }}'
 
     - name: 3.4.2.3 | PATCH | Ensure nftables base chains exist | Create chains if needed
-      when: amzn2023cis_nft_tables_autochaincreate
-      ansible.builtin.command: '{{ item }}'
-      failed_when: false
+      when:
+        - amzn2023cis_nft_tables_autochaincreate
+        - discovered_nft_role_chains.rc == 0
+        - discovered_nft_role_chains.stdout is not search('chain ' ~ item ~ ' [{]')
+      ansible.builtin.command: nft create chain inet "{{ amzn2023cis_nft_tables_tablename }}" {{ item }} { type filter hook {{ item }} priority 0 \; }
       changed_when: true
       loop:
-        - nft create chain inet "{{ amzn2023cis_nft_tables_tablename }}" input { type filter hook input priority 0 \; }
-        - nft create chain inet "{{ amzn2023cis_nft_tables_tablename }}" forward { type filter hook forward priority 0 \; }
-        - nft create chain inet "{{ amzn2023cis_nft_tables_tablename }}" output { type filter hook output priority 0 \; }
+        - input
+        - forward
+        - output
 
 - name: 3.4.2.4 | PATCH | Ensure host based firewall loopback traffic is configured
   when:
     - amzn2023cis_firewall == "nftables"
     - amzn2023cis_rule_3_4_2_4
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - nftables
     - rule_3.4.2.4
@@ -157,7 +210,7 @@
     - name: 3.4.2.4 | AUDIT | Ensure host based firewall loopback traffic is configured | Gather iif lo accept existence | nftables
       ansible.builtin.shell: |
         set -o pipefail
-        nft list ruleset | awk '/hook input/,/}/' | grep 'iif "lo" accept'
+        nft list ruleset | awk '/hook input/,/^[[:space:]]*}[[:space:]]*$/' | grep 'iif "lo" accept'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -168,7 +221,7 @@
     - name: 3.4.2.4 | AUDIT | Ensure host based firewall loopback traffic is configured | Gather ip saddr existence | nftables
       ansible.builtin.shell: |
         set -o pipefail
-        nft list ruleset | awk '/hook input/,/}/' | grep 'ip saddr'
+        nft list ruleset | awk '/hook input/,/^[[:space:]]*}[[:space:]]*$/' | grep 'ip saddr'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -179,7 +232,7 @@
     - name: 3.4.2.4 | AUDIT | Ensure host based firewall loopback traffic is configured | Gather ip6 saddr existence | nftables
       ansible.builtin.shell: |
         set -o pipefail
-        nft list ruleset | awk '/hook input/,/}/' | grep 'ip6 saddr'
+        nft list ruleset | awk '/hook input/,/^[[:space:]]*}[[:space:]]*$/' | grep 'ip6 saddr'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -192,13 +245,13 @@
       ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input iif lo accept
       changed_when: true
 
-    - name: 3.4.2.4 | PATCH | Ensure host based firewall loopback traffic is configured | Set ip sddr rule | nftables
-      when: '"ip saddr 127.0.0.0/8 counter packets 0 bytes 0 drop" not in discovered_ipsaddr.stdout'
+    - name: 3.4.2.4 | PATCH | Ensure host based firewall loopback traffic is configured | Set ip saddr rule | nftables
+      when: discovered_ipsaddr.stdout is not search('ip saddr 127\.0\.0\.0/8 (counter packets \d+ bytes \d+ )?drop')
       ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input ip saddr 127.0.0.0/8 counter drop
       changed_when: true
 
     - name: 3.4.2.4 | PATCH | Ensure host based firewall loopback traffic is configured | Set ip6 saddr rule | nftables
-      when: '"ip6 saddr ::1 counter packets 0 bytes 0 drop" not in discovered_ip6saddr.stdout'
+      when: discovered_ip6saddr.stdout is not search('ip6 saddr ::1 (counter packets \d+ bytes \d+ )?drop')
       ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input ip6 saddr ::1 counter drop
       changed_when: true
 
@@ -206,8 +259,10 @@
   when:
     - amzn2023cis_firewall == "firewalld"
     - amzn2023cis_rule_3_4_2_4
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - firewalld
     - rule_3.4.2.4
@@ -223,7 +278,10 @@
     - rule family="ipv6" source address="::1" destination not address="::1" drop
 
 - name: 3.4.2.5 | AUDIT | Ensure firewalld drops unnecessary services and ports
-  when: amzn2023cis_rule_3_4_2_5
+  when:
+    - amzn2023cis_firewall == "firewalld"
+    - amzn2023cis_rule_3_4_2_5
+    - discovered_firewall_available
   tags:
     - level2-server
     - manual
@@ -252,18 +310,22 @@
 - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured
   when:
     - amzn2023cis_firewall == "nftables"
-    - amzn2023cis_rule_3_4_2_6
+    - amzn2023cis_rule_3_4_2_6 or amzn2023cis_rule_3_4_2_7
+    - discovered_firewall_available
   tags:
     - level2-server
+    - manual
+    - automated
     - patch
     - nftables
     - rule_3.4.2.6
+    - rule_3.4.2.7
     - NIST800-53R5_CA-9
   block:
     - name: 3.4.2.6 | AUDIT | Ensure nftables established connections are configured | Gather incoming connection rules
       ansible.builtin.shell: |
         set -o pipefail
-        nft list ruleset | awk '/hook input/,/}/' | grep -E 'ip protocol (tcp|udp|icmp) ct state'
+        nft list ruleset | awk '/hook input/,/^[[:space:]]*}[[:space:]]*$/' | grep -E 'ip protocol (tcp|udp|icmp) ct state|meta nfproto ipv6 ct state|icmpv6 type|udp dport (546|dhcpv6-client)'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -271,10 +333,10 @@
       failed_when: false
       register: discovered_inconnectionrule
 
-    - name: 3.4.2.6| AUDIT | Ensure nftables established connections are configured | Gather outbound connection rules
+    - name: 3.4.2.6 | AUDIT | Ensure nftables established connections are configured | Gather outbound connection rules
       ansible.builtin.shell: |
         set -o pipefail
-        nft list ruleset | awk '/hook output/,/}/' | grep -E 'ip protocol (tcp|udp|icmp) ct state'
+        nft list ruleset | awk '/hook output/,/^[[:space:]]*}[[:space:]]*$/' | grep -E 'ip protocol (tcp|udp|icmp) ct state'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -282,7 +344,7 @@
       failed_when: false
       register: discovered_outconnectionrule
 
-    - name: 3.4.2.6| PATCH | Ensure nftables established connections are configured | Add input tcp established accept policy
+    - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add input tcp established accept policy
       when: '"ip protocol tcp ct state established accept" not in discovered_inconnectionrule.stdout'
       ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input ip protocol tcp ct state established accept
       changed_when: true
@@ -295,6 +357,30 @@
     - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add input icmp established accept policy
       when: '"ip protocol icmp ct state established accept" not in discovered_inconnectionrule.stdout'
       ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input ip protocol icmp ct state established accept
+      changed_when: true
+
+    - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add input IPv6 established accept policy
+      when:
+        - amzn2023cis_ipv6_required
+        - ansible_facts['all_ipv6_addresses'] | default([]) | length > 0
+        - '"meta nfproto ipv6 ct state established,related accept" not in discovered_inconnectionrule.stdout'
+      ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input meta nfproto ipv6 ct state established,related accept
+      changed_when: true
+
+    - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add input IPv6 neighbour discovery accept policy
+      when:
+        - amzn2023cis_ipv6_required
+        - ansible_facts['all_ipv6_addresses'] | default([]) | length > 0
+        - discovered_inconnectionrule.stdout is not search('icmpv6 type .*nd-neighbor-solicit.* accept')
+      ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input icmpv6 type '{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert }' accept
+      changed_when: true
+
+    - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add input DHCPv6 client accept policy
+      when:
+        - amzn2023cis_ipv6_required
+        - ansible_facts['all_ipv6_addresses'] | default([]) | length > 0
+        - discovered_inconnectionrule.stdout is not search('ip6 saddr fe80::/10 udp sport (547|dhcpv6-server) udp dport (546|dhcpv6-client) accept')
+      ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
       changed_when: true
 
     - name: 3.4.2.6 | PATCH | Ensure nftables established connections are configured | Add output tcp new, related, established accept policy
@@ -316,8 +402,10 @@
   when:
     - amzn2023cis_firewall == "nftables"
     - amzn2023cis_rule_3_4_2_7
+    - discovered_firewall_available
   tags:
     - level2-server
+    - automated
     - patch
     - nftables
     - rule_3.4.2.7
@@ -329,7 +417,7 @@
         nft list table inet "{{ amzn2023cis_nft_tables_tablename }}" | grep 'hook input'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
-      failed_when: false
+      failed_when: discovered_inputpolicy.rc not in [ 0, 1 ]
       changed_when: false
       check_mode: false
       register: discovered_inputpolicy
@@ -340,49 +428,90 @@
         nft list table inet "{{ amzn2023cis_nft_tables_tablename }}" | grep 'hook forward'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
-      failed_when: false
+      failed_when: discovered_forwardpolicy.rc not in [ 0, 1 ]
       changed_when: false
       check_mode: false
       register: discovered_forwardpolicy
 
-    - name: 3.4.2.7 | AUDIT | Ensure nftables default deny firewall policy | Check for hook output deny policy
-      ansible.builtin.shell: |
-        set -o pipefail
-        nft list table inet "{{ amzn2023cis_nft_tables_tablename }}" | grep 'hook output'
-      args:
-        executable: "{{ amzn2023cis_shell_executable }}"
-      failed_when: false
+    - name: 3.4.2.7 | AUDIT | Ensure nftables default deny firewall policy | Discover sshd listening ports
+      when: "'openssh-server' in ansible_facts['packages']"
+      ansible.builtin.command: sshd -T
       changed_when: false
       check_mode: false
-      register: discovered_outputpolicy
+      register: discovered_sshd_effective_config
 
     - name: 3.4.2.7 | AUDIT | Ensure nftables default deny firewall policy | Check for SSH allow
       ansible.builtin.shell: |
         set -o pipefail
-        nft list table inet "{{ amzn2023cis_nft_tables_tablename }}" | grep 'ssh'
+        nft list table inet "{{ amzn2023cis_nft_tables_tablename }}" | grep 'tcp dport'
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
-      failed_when: false
+      failed_when: discovered_sshallowcheck.rc not in [ 0, 1 ]
       changed_when: false
       check_mode: false
       register: discovered_sshallowcheck
 
     - name: 3.4.2.7 | PATCH | Ensure nftables default deny firewall policy | Enable SSH traffic
-      when: '"tcp dport ssh accept" not in discovered_sshallowcheck.stdout'
-      ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input tcp dport ssh accept
+      when: discovered_sshallowcheck.stdout is not search('tcp dport ' ~ ('(22|ssh)' if item == '22' else item) ~ ' accept')
+      ansible.builtin.command: nft add rule inet "{{ amzn2023cis_nft_tables_tablename }}" input tcp dport {{ item }} accept
       changed_when: true
+      loop: "{{ discovered_sshd_effective_config.stdout_lines | default([]) | select('match', '^port ') | map('regex_replace', '^port ', '') | unique | list }}"
 
     - name: 3.4.2.7 | PATCH | Ensure nftables default deny firewall policy | Set hook input deny policy
-      when: '"type filter hook input priority 0; policy drop;" not in discovered_inputpolicy.stdout'
+      when: discovered_inputpolicy.stdout is not search('hook input .*policy drop;')
       ansible.builtin.command: nft chain inet "{{ amzn2023cis_nft_tables_tablename }}" input { policy drop \; }
       changed_when: true
 
     - name: 3.4.2.7 | PATCH | Ensure nftables default deny firewall policy | Create hook forward deny policy
-      when: '"type filter hook forward priority 0; policy drop;" not in discovered_forwardpolicy.stdout'
+      when: discovered_forwardpolicy.stdout is not search('hook forward .*policy drop;')
       ansible.builtin.command: nft chain inet "{{ amzn2023cis_nft_tables_tablename }}" forward { policy drop \; }
       changed_when: true
 
-    - name: 3.4.2.7 | PATCH | Ensure nftables default deny firewall policy | Create hook output deny policy
-      when: '"type filter hook output priority 0; policy drop;" not in discovered_outputpolicy.stdout'
-      ansible.builtin.command: nft chain inet "{{ amzn2023cis_nft_tables_tablename }}" output { policy drop \; }
-      changed_when: true
+- name: 3.4.2.x | PATCH | Persist the nftables ruleset
+  when:
+    - amzn2023cis_firewall == "nftables"
+    - amzn2023cis_rule_3_4_2_2 or amzn2023cis_rule_3_4_2_3 or amzn2023cis_rule_3_4_2_4 or
+      amzn2023cis_rule_3_4_2_6 or amzn2023cis_rule_3_4_2_7
+    - discovered_firewall_available
+  tags:
+    - level2-server
+    - automated
+    - manual
+    - patch
+    - nftables
+    - rule_3.4.2.2
+    - rule_3.4.2.3
+    - rule_3.4.2.4
+    - rule_3.4.2.6
+    - rule_3.4.2.7
+    - NIST800-53R5_CA-9
+  block:
+    - name: 3.4.2.x | AUDIT | Persist the nftables ruleset | Capture the role table
+      ansible.builtin.command: nft -s list table inet "{{ amzn2023cis_nft_tables_tablename }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_nft_role_table.rc not in [ 0, 1 ]
+      register: discovered_nft_role_table
+
+    - name: 3.4.2.x | PATCH | Persist the nftables ruleset | Write the table file
+      when: discovered_nft_role_table.rc == 0
+      ansible.builtin.copy:
+        content: |
+          table inet {{ amzn2023cis_nft_tables_tablename }}
+          flush table inet {{ amzn2023cis_nft_tables_tablename }}
+          {{ discovered_nft_role_table.stdout }}
+        dest: /etc/nftables/cis_{{ amzn2023cis_nft_tables_tablename }}.nft
+        owner: root
+        group: root
+        mode: u-x,go-rwx
+
+    - name: 3.4.2.x | PATCH | Persist the nftables ruleset | Load the table file at boot
+      when: discovered_nft_role_table.rc == 0
+      ansible.builtin.lineinfile:
+        path: /etc/sysconfig/nftables.conf
+        regexp: ^\s*#?\s*include "/etc/nftables/cis_{{ amzn2023cis_nft_tables_tablename }}\.nft"
+        line: include "/etc/nftables/cis_{{ amzn2023cis_nft_tables_tablename }}.nft"
+        create: true
+        owner: root
+        group: root
+        mode: u-x,go-rwx

@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_6_1_1
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.1
@@ -19,6 +20,7 @@
   when: amzn2023cis_rule_6_1_2
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.2
@@ -34,6 +36,7 @@
   when: amzn2023cis_rule_6_1_3
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.3
@@ -49,6 +52,7 @@
   when: amzn2023cis_rule_6_1_4
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.4
@@ -64,6 +68,7 @@
   when: amzn2023cis_rule_6_1_5
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.5
@@ -79,6 +84,7 @@
   when: amzn2023cis_rule_6_1_6
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.6
@@ -94,6 +100,7 @@
   when: amzn2023cis_rule_6_1_7
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.7
@@ -109,6 +116,7 @@
   when: amzn2023cis_rule_6_1_8
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.8
@@ -124,6 +132,7 @@
   when: amzn2023cis_rule_6_1_9
   tags:
     - level1-server
+    - automated
     - patch
     - permissions
     - rule_6.1.9
@@ -185,6 +194,7 @@
   when: amzn2023cis_rule_6_1_11
   tags:
     - level1-server
+    - automated
     - patch
     - files
     - permissions
@@ -196,7 +206,7 @@
     - name: 6.1.11 | AUDIT | Ensure world writable files and directories are secured | Get list of world-writable files
       ansible.builtin.shell: |
         set -o pipefail
-        df --local -P | awk {'if (NR!=1) print $6'} | xargs -I '{}' find \( ! -path "*/containerd/*" -a ! -path "*/kubelet/pods/*" -a ! -path "/snap/*" \) -xdev -type f -perm -0002
+        df --local -P | awk {'if (NR!=1) print $6'} | xargs -I '{}' find '{}' -xdev \( ! -path "/run/user/*" -a ! -path "/proc/*" -a ! -path "*/containerd/*" -a ! -path "*/kubelet/pods/*" -a ! -path "/sys/kernel/security/apparmor/*" -a ! -path "/snap/*" -a ! -path "/sys/fs/cgroup/memory/*" \) -type f -perm -0002
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       failed_when: false
@@ -205,28 +215,40 @@
       register: discovered_perms_results
 
     - name: 6.1.11 | PATCH | Ensure world writable files and directories are secured | Adjust world-writable files if they exist (Configurable)
-      ansible.builtin.file:
-        path: '{{ item }}'
-        mode: o-w
-        state: touch
-      loop: '{{ discovered_perms_results.stdout_lines }}'
       when:
         - discovered_perms_results.stdout_lines is defined
         - amzn2023cis_no_world_write_adjust
+      ansible.builtin.file:
+        path: '{{ item }}'
+        mode: o-w
+        state: file
+      failed_when: discovered_worldwriteable_adjust.state not in ['file', 'absent']
+      register: discovered_worldwriteable_adjust
+      loop: '{{ discovered_perms_results.stdout_lines }}'
 
-    - name: 6.1.11 | PATCH | Ensure world writable files and directories are secured | Set sticky bit on world-writable directories
+    - name: 6.1.11 | AUDIT | Ensure world writable files and directories are secured | Get list of world-writable directories without the sticky bit
       ansible.builtin.shell: |
         set -o pipefail
-        df --local -P | awk {'if (NR!=1) print $6'} | xargs -I '{}' find '{}' -xdev -type d -perm -0002 2>/dev/null | xargs chmod a+t
+        df --local -P | awk {'if (NR!=1) print $6'} | xargs -I '{}' find '{}' -xdev \( ! -path "/run/user/*" -a ! -path "/proc/*" -a ! -path "*/containerd/*" -a ! -path "*/kubelet/pods/*" -a ! -path "/sys/kernel/security/apparmor/*" -a ! -path "/snap/*" -a ! -path "/sys/fs/cgroup/memory/*" \) -type d -perm -0002 ! -perm -1000 2>/dev/null
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
-      failed_when: false
+      failed_when: discovered_stickybit_dirs.rc not in [ 0, 1, 123 ]
+      check_mode: false
+      register: discovered_stickybit_dirs
+
+    - name: 6.1.11 | PATCH | Ensure world writable files and directories are secured | Set sticky bit on world-writable directories
+      ansible.builtin.file:
+        path: '{{ item }}'
+        mode: a+t
+        state: directory
+      loop: '{{ discovered_stickybit_dirs.stdout_lines }}'
 
 - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist
   when: amzn2023cis_rule_6_1_12
   tags:
     - level1-server
+    - automated
     - audit
     - files
     - permissions
@@ -238,6 +260,9 @@
     discovered_ungrouped_files_found: false
   block:
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | Finding all unowned files or directories
+      when:
+        - item['device'].startswith('/dev')
+        - not 'bind' in item['options']
       ansible.builtin.command: find {{ item.mount }} -xdev -nouser -not -fstype nfs
       changed_when: false
       failed_when: false
@@ -246,9 +271,6 @@
       loop: '{{ ansible_facts["mounts"] }}'
       loop_control:
         label: '{{ item.mount }}'
-      when:
-        - item['device'].startswith('/dev')
-        - not 'bind' in item['options']
 
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | set fact unowned
       when:
@@ -260,9 +282,9 @@
       loop: '{{ discovered_audit_unowned_grouped.results }}'
 
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | Displaying any unowned files or directories
+      when: discovered_unowned_files_found
       ansible.builtin.debug:
         msg: Warning!! Missing owner on items in {{ discovered_audit_unowned_grouped.results | map(attribute='stdout_lines', default=[]) | flatten }} # noqa jinja[invalid]
-      when: discovered_unowned_files_found
 
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | Finding all ungrouped files or directories
       when:
@@ -289,7 +311,7 @@
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | Displaying all ungrouped files or directories
       when: discovered_ungrouped_files_found
       ansible.builtin.debug:
-        msg: Warning!! Missing group on items in {{ discovered_audit_unowned_grouped.results | map(attribute='stdout_lines', default=[]) | flatten }} # noqa jinja[invalid]
+        msg: Warning!! Missing group on items in {{ discovered_audit_ungrouped_files_or_directories.results | map(attribute='stdout_lines', default=[]) | flatten }} # noqa jinja[invalid]
 
     - name: 6.1.12 | AUDIT | Ensure no unowned or ungrouped files or directories exist | warning
       when: discovered_unowned_files_found or discovered_ungrouped_files_found
@@ -369,9 +391,9 @@
       loop: '{{ discovered_sgid_perms.results }}'
 
     - name: 6.1.13 | AUDIT | Ensure SUID and SGID files are reviewed | Alert SGID exist
+      when: discovered_sgid_found
       ansible.builtin.debug:
         msg: Warning!! SGID set on items in {{ discovered_sgid_perms.results | map(attribute='stdout_lines') | flatten }} # noqa jinja[invalid]
-      when: discovered_sgid_found
 
     - name: 6.1.13 | AUDIT | Ensure SUID and SGID files are reviewed | Alert SUID/SGID exist | warning
       when: discovered_suid_found or discovered_sgid_found

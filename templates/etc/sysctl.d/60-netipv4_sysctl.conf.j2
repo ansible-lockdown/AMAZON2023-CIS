@@ -1,11 +1,11 @@
 {{ file_managed_by_ansible }}
 
 # IPv4 Network sysctl
-{% if amzn2023cis_rule_3_2_1 %}
+{% if amzn2023cis_rule_3_2_1 and not amzn2023cis_is_router %}
 # CIS 3.2.1
 net.ipv4.ip_forward = 0
 {% endif %}
-{% if amzn2023cis_rule_3_2_2 %}
+{% if amzn2023cis_rule_3_2_2 and not amzn2023cis_is_router %}
 # CIS 3.2.2
 net.ipv4.conf.all.send_redirects = 0
 net.ipv4.conf.default.send_redirects = 0

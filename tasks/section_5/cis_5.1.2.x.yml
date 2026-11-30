@@ -1,7 +1,9 @@
 ---
 
 - name: 5.1.2.1.1 | PATCH | Ensure systemd-journal-remote is installed
-  when: amzn2023cis_rule_5_1_2_1_1
+  when:
+    - amzn2023cis_rule_5_1_2_1_1
+    - not amzn2023cis_system_is_log_server
   tags:
     - level1-server
     - manual
@@ -16,7 +18,10 @@
     state: present
 
 - name: 5.1.2.1.2 | PATCH | Ensure systemd-journal-remote is configured
-  when: amzn2023cis_rule_5_1_2_1_2
+  when:
+    - amzn2023cis_rule_5_1_2_1_2
+    - not amzn2023cis_system_is_log_server
+    - amzn2023cis_rule_5_1_2_1_1 or 'systemd-journal-remote' in ansible_facts['packages']
   tags:
     - level1-server
     - manual
@@ -30,7 +35,7 @@
     path: /etc/systemd/journal-upload.conf
     regexp: '{{ item.regexp }}'
     line: '{{ item.line }}'
-  notify: Restart journald
+  notify: Restart journal-upload
   loop:
     - {regexp: URL=, line: 'URL={{ amzn2023cis_journal_upload_url }}'}
     - {regexp: ServerKeyFile=, line: 'ServerKeyFile={{ amzn2023cis_journal_upload_serverkeyfile }}'}
@@ -39,8 +44,9 @@
 
 - name: 5.1.2.1.3 | PATCH | Ensure systemd-journal-remote is enabled
   when:
-    - amzn2023cis_system_is_log_server
+    - not amzn2023cis_system_is_log_server
     - amzn2023cis_rule_5_1_2_1_3
+    - amzn2023cis_rule_5_1_2_1_1 or 'systemd-journal-remote' in ansible_facts['packages']
   tags:
     - level1-server
     - manual
@@ -62,6 +68,7 @@
     - amzn2023cis_rule_5_1_2_1_4
   tags:
     - level1-server
+    - automated
     - patch
     - journald
     - rule_5.1.2.1.4
@@ -71,15 +78,16 @@
     - NIST800-53R5_CM-7
   ansible.builtin.systemd:
     name: systemd-journal-remote.socket
-    state: stopped
-    enabled: false
+    state: "{{ ('systemd-journal-remote' in ansible_facts['packages']) | ternary('stopped', omit) }}"
+    enabled: "{{ ('systemd-journal-remote' in ansible_facts['packages']) | ternary(false, omit) }}"
     masked: true
 
 - name: 5.1.2.2 | PATCH | Ensure journald service is enabled
   when: amzn2023cis_rule_5_1_2_2
   tags:
     - level1-server
-    - audit
+    - automated
+    - patch
     - journald
     - rule_5.1.2.2
     - NIST800-53R5_AU-2
@@ -116,6 +124,7 @@
   when: amzn2023cis_rule_5_1_2_3
   tags:
     - level1-server
+    - automated
     - patch
     - journald
     - rule_5.1.2.3
@@ -130,6 +139,7 @@
   when: amzn2023cis_rule_5_1_2_4
   tags:
     - level1-server
+    - automated
     - patch
     - journald
     - rule_5.1.2.4
@@ -141,7 +151,6 @@
     line: Storage=persistent
   notify: Restart journald
 
-# This is counter to control 5.1.1.3??
 - name: 5.1.2.5 | PATCH | Ensure journald is not configured to send logs to rsyslog
   when: amzn2023cis_rule_5_1_2_5
   tags:
@@ -183,7 +192,7 @@
     - {regexp: ^#RuntimeKeepFree=|^RuntimeKeepFree=, line: 'RuntimeKeepFree={{ amzn2023cis_journald_runtimekeepfree }}'}
     - {regexp: ^#MaxFileSec=|^MaxFileSec=, line: 'MaxFileSec={{ amzn2023cis_journald_maxfilesec }}'}
 
-- name: 5.1.2.7 | AUDIT | Ensure journald default file permissions configured
+- name: 5.1.2.7 | PATCH | Ensure journald default file permissions configured
   when: amzn2023cis_rule_5_1_2_7
   tags:
     - level1-server
@@ -197,18 +206,32 @@
     - NIST800-53R5_MP-2
     - NIST800-53R5_SI-5
   block:
-    - name: 5.1.2.7 | AUDIT | Ensure journald default file permissions configured | Check for override file
-      ansible.builtin.stat:
-        path: /etc/tmpfiles.d/systemd.conf
-      register: discovered_journald_override
+    - name: 5.1.2.7 | AUDIT | Ensure journald default file permissions configured | Get journal file tmpfiles directives
+      ansible.builtin.shell: |
+        set -o pipefail
+        systemd-tmpfiles --cat-config | grep -P -- '^\s*[^#\s]+\s+/var/log/journal/\S*\.journal\S*\s+'
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      failed_when: discovered_journald_tmpfiles_modes.rc not in [ 0, 1 ]
+      check_mode: false
+      register: discovered_journald_tmpfiles_modes
 
-    - name: 5.1.2.7 | AUDIT | Ensure journald default file permissions configured | Set live file
-      when: discovered_journald_override.stat.exists
-      ansible.builtin.set_fact:
-        systemd_conf_file: /etc/tmpfiles.d/systemd.conf
+    - name: 5.1.2.7 | PATCH | Ensure journald default file permissions configured | Set tmpfiles directive mode
+      when: discovered_journald_tmpfiles_modes.stdout_lines | select('search', '\.journal\S*\s+0?([1357][0-7]{2}|[0-7][1235-7][0-7]|[0-7]{2}[1-7])\s') | list | length > 0
+      block:
+        - name: 5.1.2.7 | PATCH | Ensure journald default file permissions configured | Create local tmpfiles override
+          ansible.builtin.copy:
+            src: /usr/lib/tmpfiles.d/systemd.conf
+            dest: /etc/tmpfiles.d/systemd.conf
+            remote_src: true
+            force: false
+            owner: root
+            group: root
+            mode: u-x,go-wx
 
-    - name: 5.1.2.7 | PATCH | Ensure journald default file permissions configured | Set permission
-      ansible.builtin.lineinfile:
-        path: "{{ systemd_conf_file | default('/usr/lib/tmpfiles.d/systemd.conf') }}"
-        regexp: ^z \/var\/log\/journal\/%m\/system.journal (!?06(0|4)0) root
-        line: z /var/log/journal/%m/system.journal 0640 root systemd-journal - -
+        - name: 5.1.2.7 | PATCH | Ensure journald default file permissions configured | Restrict journal file mode in override
+          ansible.builtin.replace:
+            path: /etc/tmpfiles.d/systemd.conf
+            regexp: '^([ \t]*[^#\s]+\s+/var/log/journal/\S*\.journal\S*\s+)0?([1357][0-7]{2}|[0-7][1235-7][0-7]|[0-7]{2}[1-7])(\s.*)$'
+            replace: '\g<1>0640\g<3>'

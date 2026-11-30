@@ -30,7 +30,7 @@ provisioner:
         ansible_become: false
         system_is_container: true
         skip_reboot: true
-        setup_audit: false
-        run_audit: false
+        setup_audit: true
+        run_audit: true
 verifier:
   name: ansible
