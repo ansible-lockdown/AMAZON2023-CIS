@@ -2,6 +2,7 @@
 # handlers file for AMAZON2023-CIS
 
 - name: Reload sysctl
+  when: not system_is_container
   ansible.builtin.command: sysctl --system
   changed_when: true
 
@@ -14,117 +15,129 @@
 # from prelim_mount_point_fs_and_options back to fstab, the second applies it.
 # Remounting alone would only re-read an unchanged fstab entry.
 - name: Adding options for /dev/shm
-  vars:
-    mount_point: /dev/shm
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /dev/shm
   listen: Remount /dev/shm
 
 - name: Remounting /dev/shm
-  vars:
-    mount_point: /dev/shm
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /dev/shm
   listen: Remount /dev/shm
 
 - name: Adding options for /home
-  vars:
-    mount_point: /home
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /home
   listen: Remount /home
 
 - name: Remounting /home
-  vars:
-    mount_point: /home
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /home
   listen: Remount /home
 
 - name: Adding options for /var
-  vars:
-    mount_point: /var
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /var
   listen: Remount /var
 
 - name: Remounting /var
-  vars:
-    mount_point: /var
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /var
   listen: Remount /var
 
 - name: Adding options for /var/tmp
-  vars:
-    mount_point: /var/tmp
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /var/tmp
   listen: Remount /var/tmp
 
 - name: Remounting /var/tmp
-  vars:
-    mount_point: /var/tmp
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /var/tmp
   listen: Remount /var/tmp
 
 - name: Adding options for /var/log
-  vars:
-    mount_point: /var/log
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /var/log
   listen: Remount /var/log
 
 - name: Remounting /var/log
-  vars:
-    mount_point: /var/log
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /var/log
   listen: Remount /var/log
 
 - name: Adding options for /var/log/audit
-  vars:
-    mount_point: /var/log/audit
   ansible.posix.mount:
     path: '{{ mount_point }}'
     src: "{{ prelim_mount_point_fs_and_options[mount_point]['src'] }}"
     state: present
     fstype: "{{ prelim_mount_point_fs_and_options[mount_point]['fs_type'] }}"
     opts: "{{ prelim_mount_point_fs_and_options[mount_point]['options'] | unique | join(',') }}"
+    dump: "{{ prelim_mount_point_fs_and_options[mount_point]['dump'] }}"
+    passno: "{{ prelim_mount_point_fs_and_options[mount_point]['passno'] }}"
+  vars:
+    mount_point: /var/log/audit
   listen: Remount /var/log/audit
 
 - name: Remounting /var/log/audit
-  vars:
-    mount_point: /var/log/audit
   ansible.posix.mount:
     path: '{{ mount_point }}'
     state: remounted
+  vars:
+    mount_point: /var/log/audit
   listen: Remount /var/log/audit
 
 - name: Validate sshd configuration
@@ -138,6 +151,21 @@
     state: restarted
   listen: Restart sshd
 
+- name: Sysctl flush ipv4 route table
+  when:
+    - amzn2023cis_flush_ipv4_route
+    - not system_is_container
+  ansible.builtin.command: sysctl -w net.ipv4.route.flush=1
+  changed_when: true
+
+- name: Sysctl flush ipv6 route table
+  when:
+    - amzn2023cis_flush_ipv6_route
+    - not system_is_container
+    - discovered_ipv6_kernel.stat.exists
+  ansible.builtin.command: sysctl -w net.ipv6.route.flush=1
+  changed_when: true
+
 - name: Restart postfix
   ansible.builtin.systemd:
     name: postfix
@@ -148,6 +176,7 @@
   changed_when: true
 
 - name: Restart rsyslog
+  when: not ansible_check_mode or 'rsyslog' in ansible_facts['packages']
   ansible.builtin.systemd:
     name: rsyslog
     state: restarted
@@ -157,18 +186,55 @@
     name: systemd-journald
     state: restarted
 
+- name: Restart journal-upload
+  when:
+    - not system_is_container
+    - "'systemd-journal-remote' in ansible_facts['packages']"
+  ansible.builtin.systemd:
+    name: systemd-journal-upload
+    state: restarted
+
+- name: Chronyd discover vendor source configuration
+  when: not system_is_container
+  ansible.builtin.stat:
+    path: /run/chrony.d/.configured
+  register: discovered_chrony_configured
+  listen: Restart chronyd
+
+- name: Chronyd remove the pool sources link the unit recreates on start
+  when:
+    - not system_is_container
+    - not discovered_chrony_configured.stat.exists | default(false)
+  ansible.builtin.file:
+    path: /run/chrony.d/ntp-pool.sources
+    state: absent
+  listen: Restart chronyd
+
+- name: Chronyd restart service
+  when: not system_is_container
+  ansible.builtin.systemd:
+    name: chronyd
+    state: restarted
+  listen: Restart chronyd
+
+- name: Authselect apply changes
+  when: discovered_pam_authselect_custom | default(false)
+  ansible.builtin.command: authselect apply-changes
+  changed_when: true
+
 - name: Systemd daemon reload
   ansible.builtin.systemd:
     daemon-reload: true
 
 - name: Audit_immutable_fact
-  when: discovered_auditd_immutable_check.rc == 0
+  when: discovered_auditd_immutable_check.rc | default(1) == 0
   ansible.builtin.debug:
     msg: "Reboot required for auditd to apply new rules as immutable set"
+  changed_when: true
   notify: Change_requires_reboot
 
 - name: Auditd rules reload
-  when: discovered_auditd_immutable_check.rc == 1
+  when: discovered_auditd_immutable_check.rc | default(1) == 1
   ansible.builtin.command: augenrules --load
   changed_when: true
   failed_when: discovered_augenrule_load.rc not in [ 0, 1 ]

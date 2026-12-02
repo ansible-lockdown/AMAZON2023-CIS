@@ -4,11 +4,31 @@
   when: amzn2023cis_rule_1_5_1
   tags:
     - level1-server
+    - automated
     - patch
     - sysctl
     - rule_1.5.1
     - NIST800-53R5_CM-6
   block:
+    - name: 1.5.1 | AUDIT | Ensure address space layout randomization (ASLR) is enabled | Find files setting kernel.randomize_va_space
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*kernel[.]randomize_va_space[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_kernel_randomize_va_space.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_kernel_randomize_va_space
+
+    - name: 1.5.1 | PATCH | Ensure address space layout randomization (ASLR) is enabled | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*kernel\.randomize_va_space[ \t]*=[ \t]*(?![ \t]|2[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_kernel_randomize_va_space.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 1.5.1 | PATCH | Ensure address space layout randomization (ASLR) is enabled
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -21,11 +41,31 @@
   when: amzn2023cis_rule_1_5_2
   tags:
     - level1-server
+    - automated
     - patch
     - sysctl
     - rule_1.5.2
     - NIST800-53R5_CM-6
   block:
+    - name: 1.5.2 | AUDIT | Ensure ptrace_scope is restricted | Find files setting kernel.yama.ptrace_scope
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*kernel[.]yama[.]ptrace_scope[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_kernel_yama_ptrace_scope.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_kernel_yama_ptrace_scope
+
+    - name: 1.5.2 | PATCH | Ensure ptrace_scope is restricted | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*kernel\.yama\.ptrace_scope[ \t]*=[ \t]*(?![ \t]|1[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_kernel_yama_ptrace_scope.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 1.5.2 | PATCH | Ensure ptrace_scope is restricted
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -40,6 +80,7 @@
     - prelim_systemd_coredump.stat.exists
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.5.3
     - NIST800-53R5_CM-7
@@ -55,10 +96,11 @@
     - prelim_systemd_coredump.stat.exists
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.5.4
     - NIST800-53R5_CM-6
   ansible.builtin.lineinfile:
     path: /etc/systemd/coredump.conf
-    regexp: ^ProcessSizeMax\s*=\s*.*[1-9]$
+    regexp: ^\s*ProcessSizeMax\s*=\s*(?!0\s*$)
     line: ProcessSizeMax=0

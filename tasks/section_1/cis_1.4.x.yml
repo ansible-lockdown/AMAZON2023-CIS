@@ -4,29 +4,58 @@
   when: amzn2023cis_rule_1_4_1
   tags:
     - level1-server
+    - automated
     - grub
     - patch
     - rule_1.4.1
   block:
-    - name: 1.4.1 | PATCH | Ensure permissions on bootloader config are configured | bios boot
-      when: amzn2023cis_legacy_boot
+    - name: 1.4.1 | AUDIT | Ensure permissions on bootloader config are configured | Find grub config files
+      ansible.builtin.find:
+        paths: /boot/grub2
+        file_type: file
+      register: discovered_grub2_files
+
+    - name: 1.4.1 | PATCH | Ensure permissions on bootloader config are configured | Set owner and mode
       ansible.builtin.file:
-        path: /boot/grub2/{{ item.path }}
+        path: '{{ item.path }}'
         owner: root
         group: root
-        mode: '{{ item.mode }}'
-        state: touch
-        modification_time: preserve
-        access_time: preserve
-      loop:
-        - {path: grub.cfg, mode: 'u-x,go-rwx'}
-        - {path: grubenv, mode: 'u-x,go-rwx'}
-        - {path: user.cfg, mode: 'u-x,go-rwx'}
+        mode: 'u-x,go-rwx'
+      loop: '{{ discovered_grub2_files.files }}'
 
     - name: 1.4.1 | PATCH | Ensure permissions on bootloader config are configured | efi boot
-      ansible.builtin.lineinfile:
-        path: /etc/fstab
-        regexp: (.*\/boot\/efi\s+vfat\s+defaults,.*)umask=00\d\d,(fmask=\d\d\d\d,|)(.*$)
-        backrefs: true
-        line: \1umask=0027,fmask=0077,\3
       when: not amzn2023cis_legacy_boot
+      vars:
+        efi_mount_opts_addition: ''
+      block:
+        - name: 1.4.1 | AUDIT | Ensure permissions on bootloader config are configured | efi boot | capture current state
+          ansible.builtin.shell: |
+            set -o pipefail
+            grep "^[^#;]" /etc/fstab | grep '/boot/efi' | awk -F" " '{print $4}'
+          args:
+            executable: '{{ amzn2023cis_shell_executable }}'
+          changed_when: false
+          failed_when: discovered_efi_fstab.rc not in [ 0, 1 ]
+          check_mode: false
+          register: discovered_efi_fstab
+
+        - name: 1.4.1 | PATCH | Ensure permissions on bootloader config are configured | efi boot | Build Options
+          when:
+            - discovered_efi_fstab.stdout | length > 0
+            - item not in discovered_efi_fstab.stdout
+          ansible.builtin.set_fact:
+            efi_mount_opts_addition: "{{ efi_mount_opts_addition + ',' + item }}"
+          vars:
+            efi_mount_options: ['umask=0077', 'fmask=0077', 'uid=0', 'gid=0']
+          loop: '{{ efi_mount_options }}'
+
+        - name: 1.4.1 | PATCH | Ensure permissions on bootloader config are configured | efi boot | Add mount options
+          when:
+            - discovered_efi_fstab.stdout | length > 0
+            - efi_mount_opts_addition | length > 0
+          ansible.builtin.lineinfile:
+            path: /etc/fstab
+            regexp: (.*/boot/efi\s*\w*\s*){{ discovered_efi_fstab.stdout }}(.*)
+            line: \1{{ discovered_efi_fstab.stdout + efi_mount_opts_addition }}\2
+            backrefs: true
+          notify: Change_requires_reboot

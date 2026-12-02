@@ -8,6 +8,7 @@
     - amzn2023cis_rule_5_2_4_1 or amzn2023cis_rule_5_2_4_2 or amzn2023cis_rule_5_2_4_3
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.1
@@ -35,6 +36,28 @@
         owner: root
       loop: "{{ discovered_auditd_logfiles.files }}"
 
+    - name: 5.2.4.3 | AUDIT | Ensure only authorized groups are assigned ownership of audit log files | Get log_group
+      when: amzn2023cis_rule_5_2_4_3
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Po '^\s*log_group\s*=\s*\K\S+' /etc/audit/auditd.conf | tail -n 1
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      failed_when: discovered_auditd_log_group.rc not in [ 0, 1 ]
+      check_mode: false
+      register: discovered_auditd_log_group
+
+    - name: 5.2.4.3 | PATCH | Ensure only authorized groups are assigned ownership of audit log files | Set log_group
+      when:
+        - amzn2023cis_rule_5_2_4_3
+        - discovered_auditd_log_group.stdout not in ['root', 'adm']
+      ansible.builtin.lineinfile:
+        path: /etc/audit/auditd.conf
+        regexp: '^\s*#?\s*log_group\s*='
+        line: log_group = root
+      notify: Restart auditd
+
     - name: 5.2.4.3 | PATCH | Ensure only authorized groups are assigned ownership of audit log files | Set group
       when:
         - amzn2023cis_rule_5_2_4_3
@@ -48,6 +71,7 @@
   when: amzn2023cis_rule_5_2_4_4
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.4
@@ -60,13 +84,14 @@
   when: amzn2023cis_rule_5_2_4_5
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.5
     - NIST800-53R5_AU-3
   ansible.builtin.file:
     path: '{{ item.path }}'
-    mode: g-wx,o-rwx
+    mode: u-x,g-wx,o-rwx
   loop: '{{ prelim_auditd_conf_files.files | default([]) }}'
   loop_control:
     label: '{{ item.path }}'
@@ -75,6 +100,7 @@
   when: amzn2023cis_rule_5_2_4_6
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.6
@@ -90,6 +116,7 @@
   when: amzn2023cis_rule_5_2_4_7
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.7
@@ -105,6 +132,7 @@
   when: amzn2023cis_rule_5_2_4_8
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.8
@@ -123,11 +151,10 @@
         - /sbin/augenrules
 
     - name: 5.2.4.8 | PATCH | Ensure audit tools are 755 or more restrictive | set if required
-      when: not item.stat.mode is match('07(0|5)0')
+      when: item.stat.wgrp or item.stat.woth
       ansible.builtin.file:
         path: '{{ item.item }}'
-        mode: u+x,g-w,o-rwx
-
+        mode: go-w
       loop: '{{ discovered_audit_bins.results }}'
       loop_control:
         label: '{{ item.item }}'
@@ -136,6 +163,7 @@
   when: amzn2023cis_rule_5_2_4_9
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.9
@@ -156,6 +184,7 @@
   when: amzn2023cis_rule_5_2_4_10
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.4.10

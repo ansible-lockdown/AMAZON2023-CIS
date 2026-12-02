@@ -1,9 +1,5 @@
 ---
 
-# Since auditd rules are dependent on syscalls and syscall tables are architecture specific,
-# we need to update the auditd rules depending on the architecture of the system.
-# This task passed the syscalls table to the auditd template and updates the auditd rules
-
 - name: "POST | AUDITD | Set supported_syscalls variable"
   ansible.builtin.shell: |
     set -o pipefail
@@ -12,6 +8,7 @@
     executable: "{{ amzn2023cis_shell_executable }}"
   changed_when: false
   failed_when: discovered_auditd_syscalls.rc not in [ 0, 1 ]
+  check_mode: false
   register: discovered_auditd_syscalls
 
 - name: "POST | AUDITD | Ensure use of privileged commands is collected"
@@ -37,6 +34,7 @@
     executable: "{{ amzn2023cis_shell_executable }}"
   changed_when: false
   failed_when: discovered_auditd_immutable_check.rc not in [ 0, 1 ]
+  check_mode: false
   register: discovered_auditd_immutable_check
 
 - name: POST | AUDITD | Apply auditd template - only required rules will be added
@@ -67,3 +65,32 @@
     mode: u-x,g-wx,o-rwx
   diff: '{{ discovered_auditd_exception_file.stat.exists }}'
   notify: Restart auditd
+
+- name: POST | Set up auditd user logging exceptions | remove file when exceptions are off
+  when:
+    - discovered_auditd_exception_file.stat.exists
+    - not amzn2023cis_allow_auditd_uid_user_exclusions or amzn2023cis_auditd_uid_exclude | length == 0
+  ansible.builtin.file:
+    path: /etc/audit/rules.d/98_auditd_exceptions.rules
+    state: absent
+  notify: Restart auditd
+
+- name: POST | AUDITD | 5.2.3 | Find rules files that suppress system call auditing
+  ansible.builtin.find:
+    paths: /etc/audit/rules.d
+    patterns: '*.rules'
+    excludes:
+      - 98_auditd_exceptions.rules
+      - 99_auditd.rules
+    contains: '^\s*-[aA]\s*(task,never|never,task)\b'
+  register: discovered_auditd_task_never
+
+- name: POST | AUDITD | 5.2.3 | Comment out task,never rules
+  ansible.builtin.replace:
+    path: '{{ item.path }}'
+    regexp: '^([ \t]*-[aA][ \t]*(task,never|never,task)\b.*)$'
+    replace: '# \1'
+  loop: '{{ discovered_auditd_task_never.files }}'
+  notify:
+    - Audit_immutable_fact
+    - Restart auditd

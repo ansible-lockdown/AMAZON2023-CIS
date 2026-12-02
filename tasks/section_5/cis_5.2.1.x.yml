@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_5_2_1_1
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.1.1
@@ -13,13 +14,13 @@
     - NIST800-53R5_SI-5
   block:
     - name: 5.2.1.1 | PATCH | Ensure auditd is installed | Install auditd packages
-      when: '"auditd" not in ansible_facts["packages"]'
+      when: '"audit" not in ansible_facts["packages"]'
       ansible.builtin.package:
         name: audit
         state: present
 
     - name: 5.2.1.1 | PATCH | Ensure auditd is installed | Install auditd-lib packages
-      when: '"auditd-lib" not in ansible_facts["packages"]'
+      when: '"audit-libs" not in ansible_facts["packages"]'
       ansible.builtin.package:
         name: audit-libs
         state: present
@@ -28,6 +29,7 @@
   when: amzn2023cis_rule_5_2_1_2
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - grub
@@ -84,6 +86,7 @@
   when: amzn2023cis_rule_5_2_1_3
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - grub
@@ -120,7 +123,9 @@
       register: discovered_grub_cmdline_linux_auditd_backlog
 
     - name: 5.2.1.3 | PATCH | Ensure audit_backlog_limit is sufficient | Replace existing setting
-      when: "'audit_backlog_limit=' in discovered_grub_cmdline_linux_auditd_backlog.stdout"
+      when:
+        - "'audit_backlog_limit=' in discovered_grub_cmdline_linux_auditd_backlog.stdout"
+        - (discovered_grub_cmdline_linux_auditd_backlog.stdout | regex_findall('audit_backlog_limit=(\d+)') | map('int') | min) < amzn2023cis_auditd_back_log_limit | int
       ansible.builtin.replace:
         path: /etc/default/grub
         regexp: audit_backlog_limit=\d+
@@ -139,6 +144,7 @@
   when: amzn2023cis_rule_5_2_1_4
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.1.4

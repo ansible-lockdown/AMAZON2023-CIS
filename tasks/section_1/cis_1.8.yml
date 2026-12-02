@@ -4,10 +4,12 @@
   when: amzn2023cis_rule_1_8
   tags:
     - level1-server
+    - manual
     - patch
     - rule_1.8
     - NIST800-53R5_SI-2
   ansible.builtin.package:
     name: '*'
     state: latest
+    update_cache: true
   notify: Change_requires_reboot

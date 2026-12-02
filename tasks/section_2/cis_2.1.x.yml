@@ -6,6 +6,7 @@
     - not system_is_container
   tags:
     - level1-server
+    - automated
     - patch
     - rule_2.1.1
     - NIST800-53R5_AU-3
@@ -20,6 +21,7 @@
     - not system_is_container
   tags:
     - level1-server
+    - automated
     - patch
     - rule_2.1.2
     - NIST800-53R5_AU-3
@@ -32,11 +34,31 @@
         owner: root
         group: root
         mode: u-x,go-wx
+      notify: Restart chronyd
 
-    - name: 2.1.2 | PATCH | Ensure chrony is configured | modify /etc/sysconfig/chronyd | 1
+    - name: 2.1.2 | AUDIT | Ensure chrony is configured | Find OPTIONS in /etc/sysconfig/chronyd
+      ansible.builtin.find:
+        paths: /etc/sysconfig
+        patterns: chronyd
+        contains: '^OPTIONS='
+      register: discovered_chronyd_options
+
+    - name: 2.1.2 | PATCH | Ensure chrony is configured | modify /etc/sysconfig/chronyd | Add -u chrony to OPTIONS
+      when: discovered_chronyd_options.matched > 0
       ansible.builtin.lineinfile:
         path: /etc/sysconfig/chronyd
-        regexp: ^(#)?OPTIONS
+        regexp: '^OPTIONS="(?!.*-u[ \t]*chrony\b)(.*?)(?:[ \t]*-u[ \t]*root\b)?((?:(?!-u[ \t]*root\b).)*)"$'
+        line: OPTIONS="\1\2 -u chrony"
+        backrefs: true
+        mode: u-x,go-wx
+      notify: Restart chronyd
+
+    - name: 2.1.2 | PATCH | Ensure chrony is configured | modify /etc/sysconfig/chronyd | Add OPTIONS
+      when: discovered_chronyd_options.matched == 0
+      ansible.builtin.lineinfile:
+        path: /etc/sysconfig/chronyd
+        regexp: ^#?\s*OPTIONS=
         line: OPTIONS="-u chrony"
         create: true
         mode: u-x,go-wx
+      notify: Restart chronyd

@@ -5,7 +5,7 @@
   tags:
     - level1-server
     - manual
-    - patch
+    - audit
     - rule_1.2.1
     - NIST800-53R5_SI-2
   block:
@@ -41,20 +41,31 @@
   when: amzn2023cis_rule_1_2_2
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.2.2
     - NIST800-53R5_SI-3
   block:
+    - name: 1.2.2 | PATCH | Ensure gpgcheck is globally activated | dnf.conf
+      ansible.builtin.lineinfile:
+        path: /etc/dnf/dnf.conf
+        regexp: '^\s*#?\s*gpgcheck\s*='
+        line: gpgcheck=1
+        insertafter: '^\[main\]'
+
     - name: 1.2.2 | AUDIT | Ensure gpgcheck is globally activated | Find repos
       ansible.builtin.find:
-        paths: /etc/yum.repos.d
+        paths:
+          - /etc/yum.repos.d
+          - /etc/yum/repos.d
+          - /etc/distro.repos.d
         patterns: '*.repo'
       register: discovered_yum_repos
 
     - name: 1.2.2 | PATCH | Ensure gpgcheck is globally activated | Update yum.repos
       ansible.builtin.replace:
-        name: '{{ item.path }}'
-        regexp: ^gpgcheck=0
+        path: '{{ item.path }}'
+        regexp: '(?i)^[ \t]*gpgcheck[ \t]*=[ \t]*(?![ \t]|1[ \t]*$).*$'
         replace: gpgcheck=1
       loop: '{{ discovered_yum_repos.files }}'
       loop_control:
@@ -97,22 +108,66 @@
     - rule_1.2.4
     - NIST800-53R5_SI-3
   block:
+    - name: 1.2.4 | PATCH | Ensure repo_gpgcheck is globally activated | Update to latest gpg keys
+      ansible.builtin.package:
+        name: '{{ gpg_key_package }}'
+        state: latest
+
     - name: 1.2.4 | PATCH | Ensure repo_gpgcheck is globally activated | dnf.conf
       ansible.builtin.lineinfile:
         path: /etc/dnf/dnf.conf
-        regexp: ^repo_gpgcheck
+        regexp: '^\s*#?\s*repo_gpgcheck\s*='
         line: repo_gpgcheck=1
+        insertafter: '^\[main\]'
 
+    - name: 1.2.4 | AUDIT | Ensure repo_gpgcheck is globally activated | Get system-release version
+      when: amzn2023cis_enable_repogpg
+      ansible.builtin.command: rpm -q --queryformat '%{VERSION}' system-release  # noqa command-instead-of-module
+      changed_when: false
+      check_mode: false
+      register: discovered_system_release_version
+
+    - name: 1.2.4 | AUDIT | Ensure repo_gpgcheck is globally activated | Warn release has no signed repository metadata
+      when:
+        - amzn2023cis_enable_repogpg
+        - not discovered_system_release_version.stdout is version('2023.11.20260406', '>=')
+      ansible.builtin.debug:
+        msg: Warning!! Release {{ discovered_system_release_version.stdout }} has no signed repository metadata, repo_gpgcheck is not enabled in the repository files. Upgrade to 2023.11.20260406 or later
+
+    - name: 1.2.4 | AUDIT | Ensure repo_gpgcheck is globally activated | Capture warning
+      when:
+        - amzn2023cis_enable_repogpg
+        - not discovered_system_release_version.stdout is version('2023.11.20260406', '>=')
+      ansible.builtin.import_tasks:
+        file: warning_facts.yml
+      vars:
+        warn_control_id: 1.2.4
+
+- name: 1.2.4 | PATCH | Ensure repo_gpgcheck is globally activated | Repository files
+  when:
+    - amzn2023cis_rule_1_2_4
+    - amzn2023cis_enable_repogpg
+    - discovered_system_release_version.stdout is version('2023.11.20260406', '>=')
+  tags:
+    - level2-server
+    - manual
+    - patch
+    - rule_1.2.4
+    - NIST800-53R5_SI-3
+  block:
     - name: 1.2.4 | AUDIT | Ensure repo_gpgcheck is globally activated | get repo files
       ansible.builtin.find:
-        paths: /etc/yum.repos.d
+        paths:
+          - /etc/yum.repos.d
+          - /etc/yum/repos.d
+          - /etc/distro.repos.d
         patterns: '*.repo'
       register: discovered_repo_files
 
     - name: 1.2.4 | PATCH | Ensure repo_gpgcheck is globally activated | amend repo files
       ansible.builtin.replace:
         path: '{{ item.path }}'
-        regexp: ^repo_gpgcheck( |)=( |)0
+        regexp: '(?i)^[ \t]*repo_gpgcheck\s*=\s*(0|false|no)\b'
         replace: repo_gpgcheck=1
       loop: '{{ discovered_repo_files.files }}'
       loop_control:

@@ -28,8 +28,9 @@
   when: amzn2023cis_rule_3_1_2
   tags:
     - level2-server
+    - automated
     - patch
-    - tipc
+    - dccp
     - rule_3.1.2
     - NIST800-53R5_CM-7
   vars:
@@ -53,12 +54,30 @@
         create: true
         mode: u-x,go-rwx
 
+    - name: 3.1.2 | PATCH | Ensure DCCP is disabled | Disable dccp
+      when: not system_is_container
+      community.general.modprobe:
+        name: '{{ protocol }}'
+        state: absent
+      failed_when:
+        - discovered_dccp_unload.rc | default(0) != 0
+        - discovered_dccp_unload.stderr | default('') is not search('in use')
+      register: discovered_dccp_unload
+
+    - name: 3.1.2 | PATCH | Ensure DCCP is disabled | Reboot required while dccp is in use
+      when:
+        - not system_is_container
+        - discovered_dccp_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
+
 - name: 3.1.3 | PATCH | Ensure SCTP is disabled
   when: amzn2023cis_rule_3_1_3
   tags:
     - level2-server
+    - automated
     - patch
-    - tipc
+    - sctp
     - rule_3.1.3
     - NIST800-53R5_SI-4
     - NIST800-53R5_CM-7
@@ -83,12 +102,30 @@
         create: true
         mode: u-x,go-rwx
 
+    - name: 3.1.3 | PATCH | Ensure SCTP is disabled | Disable sctp
+      when: not system_is_container
+      community.general.modprobe:
+        name: '{{ protocol }}'
+        state: absent
+      failed_when:
+        - discovered_sctp_unload.rc | default(0) != 0
+        - discovered_sctp_unload.stderr | default('') is not search('in use')
+      register: discovered_sctp_unload
+
+    - name: 3.1.3 | PATCH | Ensure SCTP is disabled | Reboot required while sctp is in use
+      when:
+        - not system_is_container
+        - discovered_sctp_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
+
 - name: 3.1.4 | PATCH | Ensure RDS is disabled
   when: amzn2023cis_rule_3_1_4
   tags:
     - level2-server
+    - automated
     - patch
-    - tipc
+    - rds
     - rule_3.1.4
     - NIST800-53R5_CM-7
   vars:
@@ -112,10 +149,28 @@
         create: true
         mode: u-x,go-rwx
 
+    - name: 3.1.4 | PATCH | Ensure RDS is disabled | Disable rds
+      when: not system_is_container
+      community.general.modprobe:
+        name: '{{ protocol }}'
+        state: absent
+      failed_when:
+        - discovered_rds_unload.rc | default(0) != 0
+        - discovered_rds_unload.stderr | default('') is not search('in use')
+      register: discovered_rds_unload
+
+    - name: 3.1.4 | PATCH | Ensure RDS is disabled | Reboot required while rds is in use
+      when:
+        - not system_is_container
+        - discovered_rds_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
+
 - name: 3.1.5 | PATCH | Ensure TIPC is disabled
   when: amzn2023cis_rule_3_1_5
   tags:
     - level2-server
+    - automated
     - patch
     - tipc
     - rule_3.1.5
@@ -141,3 +196,20 @@
         line: blacklist {{ protocol }}
         create: true
         mode: u-x,go-rwx
+
+    - name: 3.1.5 | PATCH | Ensure TIPC is disabled | Disable tipc
+      when: not system_is_container
+      community.general.modprobe:
+        name: '{{ protocol }}'
+        state: absent
+      failed_when:
+        - discovered_tipc_unload.rc | default(0) != 0
+        - discovered_tipc_unload.stderr | default('') is not search('in use')
+      register: discovered_tipc_unload
+
+    - name: 3.1.5 | PATCH | Ensure TIPC is disabled | Reboot required while tipc is in use
+      when:
+        - not system_is_container
+        - discovered_tipc_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true

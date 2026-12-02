@@ -70,7 +70,7 @@ ansible_facts_path: /etc/ansible/facts.d
 ## Benchmark name and profile used by auditing control role
 # The audit variable can be found at the base
 benchmark: AMAZON2023-CIS
-benchmark_version: 1.0.0
+benchmark_version: 'v1.0.0'
 
 # This variable states to the role whether to skip
 # the reboot or not. If it is set to 'false', the role
@@ -405,6 +405,12 @@ amzn2023cis_rule_6_2_11: true
 # These /tmp settings will include nosuid,nodev,noexec to conform to CIS standards.
 amzn2023cis_tmp_svc: auto
 
+## Control 1.2.4
+# repo_gpgcheck=1 is always set globally in dnf.conf (repo files with their own repo_gpgcheck=0 keep it, as the
+# benchmark allows). When true, the role also sets repo_gpgcheck=1 in every repo file - only on system-release
+# 2023.11.20260406 or later, older releases lack signed metadata. The Amazon Linux repositories ship repo_gpgcheck=0.
+amzn2023cis_enable_repogpg: false
+
 # Set to true to dump the discovered mount points, filesystems and options
 # gathered in prelim - useful when troubleshooting section 1.1 mount controls.
 amzn2023cis_debug_mount_data: false
@@ -437,6 +443,8 @@ amzn2023cis_is_router: false
 
 ## IPv6 requirement toggle
 # This variable governs whether ipv6 is enabled or disabled.
+# On the nftables path (3.4.2.6) it also adds IPv6 established and
+# neighbour discovery accept rules when the host has an IPv6 address.
 amzn2023cis_ipv6_required: true
 
 ## Control 1.3.1 - Ensure AIDE is installed
@@ -541,8 +549,8 @@ amzn2023cis_warning_banner: Authorized users only. All activity may be monitored
 ##
 
 ## Control 2.1.2 - Ensure chrony is configured
-# The following list of servers is present in the template file
-# chrony.conf.j2 used for setting the configuration for chrony.
+# The following list of servers is written by the template file
+# chrony.conf.j2 to the drop-in /etc/chrony.d/chrony.conf.
 # These servers are Time Synchronization servers.
 amzn2023cis_time_synchronization_servers:
   - 0.pool.ntp.org
@@ -695,7 +703,7 @@ amzn2023cis_firewall: firewalld
 #                  icmp-host-prohibited message. Only network
 #                  connections initiated from within the system
 #                  are possible;
-# "**drop**"     - This is the zone with the lowest level of trust.
+# "drop"         - This is the zone with the lowest level of trust.
 #                  All incoming connections are dropped with no reply,
 #                  and only outgoing connections are allowed;
 # "public"       - This represents untrusted networks. It is implemented
@@ -706,7 +714,7 @@ amzn2023cis_firewall: firewalld
 #                  gateway. The external zone is used for NAT masquerading
 #                  such that your internal network stays private but
 #                  reachable from external systems;
-# "**internal**" - Used for internal networks when you trust other
+# "internal"     - Used for internal networks when you trust other
 #                  computers or servers on your LAN;
 # "dmz"          - Used for servers or computers in a DMZ ( Demilitarized Zone ).
 #                  These will not be accessible to systems on your network
@@ -872,8 +880,9 @@ amzn2023cis_pam_faillock_unlock_time: 900
     # This variable holds the number of attempts before the account is locked.
     # CIS states that this value should be greater than 0 and no greater than 5.
 amzn2023cis_pam_faillock_deny: 5
-    # This variable controls for how long failed login attempts are remembered
-    # for an account.
+    # This variable holds the number of previous passwords remembered (remember=)
+    # by pam_pwhistory and pam_unix (4.5.3, 4.5.4). CIS states that this value
+    # should be 5 or more.
 amzn2023cis_pam_faillock_remember: 5
 
 ## Control 4.5.1 - Ensure password creation requirements are configured
@@ -982,10 +991,14 @@ amzn2023cis_remote_log_queuesize: 1000
 
 ## Control 5.1.1.7 - Ensure rsyslog is not configured to receive logs from a remote client
 # This variable decides whether the system is considered to be a log
-# server or not. In the case of option 'true' being selected, the role
-# will not proceed to implement control 5.1.1.7. Otherwise, rsyslog
-# will not receive logs from a remote client!
-amzn2023cis_system_is_log_server: true
+# server or not.
+# false - 5.1.1.7 comments out the imtcp module and input lines in
+# /etc/rsyslog.conf and /etc/rsyslog.d/*.conf, so rsyslog does not
+# receive logs from a remote client.
+# true - 5.1.1.7 un-comments the '$ModLoad imtcp' and '$InputTCPServerRun'
+# lines in /etc/rsyslog.conf so rsyslog receives remote logs, and
+# 5.1.2.1.1 - 5.1.2.1.4 (systemd-journal-remote) are skipped.
+amzn2023cis_system_is_log_server: false
 
 ## Control 5.1.2.1.2 - Ensure systemd-journal-remote is configured
 # The following variable represents the IP address where the entries
@@ -1012,12 +1025,13 @@ amzn2023cis_journal_trustedcertificatefile: /etc/ssl/ca/trusted.pem
 # This variable represents the max amount of disk space the logs will use.
 # When the journal files exceed this size, older journal files
 # are deleted to keep the disk space usage below the specified
-# limit. The value is in megabytes.
+# limit. Specify values in bytes or use K, M, G, T as units.
 amzn2023cis_journald_systemmaxuse: 10M
 # This variable represents the amount of disk space to be kept free.
 # If the free disk space falls below this threshold, older logs are
-# deleted to free up space. The value is in gigabytes.
-amzn2023cis_journald_systemkeepfree: 100G
+# deleted to free up space. Specify values in bytes or use K, M, G, T
+# as units. Keep it well below the size of the /var/log/journal file system.
+amzn2023cis_journald_systemkeepfree: 500M
 # This variable is similar to "amzn2023cis_journald_systemmaxuse"
 # only that it refers to in-memory space. "Runtime" is about logs
 # that are stored in memory (RAM) and are not present on disk.
@@ -1028,8 +1042,9 @@ amzn2023cis_journald_runtimemaxuse: 10M
 # only that it refers to in-memory space that should be kept free.
 # "Runtime" is about logs that are stored in memory (RAM) and are not
 # present on disk. These logs are temporary and exist only for the
-# duration of the current system runtime.
-amzn2023cis_journald_runtimekeepfree: 100G
+# duration of the current system runtime. Specify values in bytes or
+# use K, M, G, T as units. Keep it well below the size of /run.
+amzn2023cis_journald_runtimekeepfree: 50M
 # This variable sets the maximum time that logs are retained on disk.
 # Logs older than the specified duration are deleted.
 # Values are Xm, Xh, Xday, Xweek, Xmonth, Xyear.
@@ -1124,12 +1139,12 @@ amzn2023cis_allow_auditd_uid_user_exclusions: false
 #     admin_space_left: '10%'
 amzn2023cis_auditd_extra_conf:
     # This variable governs the threshold(MegaBytes) under which the audit daemon should perform a
-    # specific action to alert that the system is running low on disk space. Must be lower than
-    # the 'space_left' variable.
+    # specific action to alert that the system is running low on disk space (last chance to do something
+    # before running out of disk space). Must be lower than the 'space_left' variable.
   admin_space_left: 50
     # This variable governs the threshold(MegaBytes) under which the audit daemon should perform a
-    # specific action to alert that the system is running low on disk space(last chance to do something
-    # before running out of disk space). Must be lower than the 'space_left' variable.
+    # specific action to alert that the system is running low on disk space. Must be higher than
+    # the 'admin_space_left' variable.
   space_left: 75
 ## Control 5.3 - Ensure logrotate is configured
 # This variable is used to specify the regularity of
@@ -1146,12 +1161,12 @@ amzn2023cis_auditd_uid_exclude: []
 ## Section 6 Control Variables
 ##
 
-## Control 6.1.9 - Ensure permissions on /etc/gshadow- are configured
+## Control 6.1.10 - Audit system file permissions
 # This variable contains the name of the file where the list
 # of package discrepancies can be found!
 amzn2023cis_rpm_audit_file: /var/tmp/rpm_file_check
 
-## Control 6.1.10 - Audit system file permissions
+## Control 6.1.11 - Ensure world writable files and directories are secured
 # The following variable is a toggle for enabling/disabling the automated
 # removal of world-writable permissions from all files.
 # Possible values are 'true' and 'false'.
@@ -1163,12 +1178,13 @@ amzn2023cis_no_world_write_adjust: true
 # migration to be carried out manually.
 amzn2023cis_passwd_pwconv: true
 
-## Control 6.2.10 - Ensure local interactive user home directories are configured
-# The minimum and maximum UIDs to be used when enforcing
-# and checking control 6.2.10 can either be discovered
-# automatically via logins.def or set manually in this
+## Controls 4.6.2, 5.1.3, 5.2.3.x and 6.2.10 - interactive user UID range
+# The minimum and maximum UIDs used by 4.6.2 (system accounts),
+# 5.1.3 (logfile access), the auid>= filters in the 5.2.3.x audit
+# rules and 6.2.10 (home directories) can either be discovered
+# automatically from /etc/login.defs or set manually in this
 # file.
-# If min/maxx UIDs are to be discovered automatically,
+# If min/max UIDs are to be discovered automatically,
 # set this variable to 'true', otherwise to 'false'.
 discover_int_uid: false
 # This variable sets the minimum number from which to search for UID
@@ -1185,3 +1201,9 @@ max_int_uid: 65533
 amzn2023cis_remove_other_dot_files: false
 # This variable states if filesystem links should be followed or not.
 amzn2023cis_6_2_11_home_follow_symlinks: false
+# This variable is a toggle for enabling/disabling the automated modification of
+# owner, group and permissions on interactive user dot files.
+# Group and world write is always removed from dot files; this toggle adds the owner, group and mode changes.
+# Possible values are `true` and `false`
+# This setting can impact a running system if not tested sufficiently
+amzn2023cis_dotperm_ansiblemanaged: false

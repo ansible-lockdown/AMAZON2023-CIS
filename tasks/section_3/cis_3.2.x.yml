@@ -6,6 +6,7 @@
     - amzn2023cis_rule_3_2_1
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.2.1
@@ -14,7 +15,29 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys: "{{ ['net.ipv4.ip_forward'] + ['net.ipv6.conf.all.forwarding'] }}"
   block:
+    - name: 3.2.1 | AUDIT | Ensure IP forwarding is disabled | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_2_1.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_2_1
+
+    - name: 3.2.1 | PATCH | Ensure IP forwarding is disabled | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_2_1.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.2.1 | PATCH | Ensure IP forwarding is disabled | Disable IPv4 forwarding | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -25,7 +48,6 @@
         msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv4_sysctl.conf
 
     - name: 3.2.1 | PATCH | Ensure IP forwarding is disabled | IPv6
-      when: amzn2023cis_ipv6_required
       block:
         - name: 3.2.1 | PATCH | Ensure IP forwarding is disabled | Disable IPv6 forwarding | Set Fact
           ansible.builtin.set_fact:
@@ -41,6 +63,7 @@
     - amzn2023cis_rule_3_2_2
   tags:
     - level1-server
+    - automated
     - patch
     - sysctl
     - rule_3.2.2
@@ -49,7 +72,31 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys:
+      - net.ipv4.conf.all.send_redirects
+      - net.ipv4.conf.default.send_redirects
   block:
+    - name: 3.2.2 | AUDIT | Ensure packet redirect sending is disabled | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_2_2.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_2_2
+
+    - name: 3.2.2 | PATCH | Ensure packet redirect sending is disabled | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_2_2.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.2.2 | PATCH | Ensure packet redirect sending is disabled | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true

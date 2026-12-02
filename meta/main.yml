@@ -24,6 +24,5 @@ galaxy_info:
     - cis
 collections:
   - community.general
-  - community.crypto
   - ansible.posix
 dependencies: []

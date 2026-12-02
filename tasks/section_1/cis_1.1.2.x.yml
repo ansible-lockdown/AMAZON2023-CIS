@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_1_1_2_1
   tags:
     - level1-server
+    - automated
     - audit
     - mounts
     - rule_1.1.2.1
@@ -11,11 +12,13 @@
   vars:
     required_mount: /tmp
   block:
-    - name: 1.1.2.1 | PATCH | Ensure /tmp is a separate partition | Absent
+    - name: 1.1.2.1 | AUDIT | Ensure /tmp is a separate partition | Absent
+      when: required_mount not in prelim_mount_point_fs_and_options
       ansible.builtin.debug:
         msg: Warning!! {{ required_mount }} doesn't exist. This is a manual task
 
-    - name: 1.1.2.1 | PATCH | Ensure /tmp is a separate partition | Present
+    - name: 1.1.2.1 | AUDIT | Ensure /tmp is a separate partition | Absent | warning count
+      when: required_mount not in prelim_mount_point_fs_and_options
       ansible.builtin.import_tasks:
         file: warning_facts.yml
       vars:
@@ -29,18 +32,19 @@
     - not prelim_tmp_svc
   tags:
     - level1-server
+    - automated
     - patch
     - mounts
     - rule_1.1.2.2
     - NIST800-53R5_CM-7
-  vars:
-    mount_point: /tmp
-    required_option: nodev
   notify: &mount_option_notify
     - Remount {{ mount_point }}
   ansible.builtin.set_fact: &mount_option_set_fact
     prelim_mount_point_fs_and_options: |
       {{ prelim_mount_point_fs_and_options | combine({mount_point: {'options': (prelim_mount_point_fs_and_options[mount_point]['options'] + [required_option])}}, recursive=True) }}
+  vars:
+    mount_point: /tmp
+    required_option: nodev
   changed_when: &mount_option_changed_when
     - required_option not in prelim_mount_point_fs_and_options[mount_point]['original_options']
 
@@ -51,16 +55,17 @@
     - not prelim_tmp_svc
   tags:
     - level1-server
+    - automated
     - patch
     - mounts
     - rule_1.1.2.3
     - NIST800-53R5_CM-7
-  vars:
-    mount_point: /tmp
-    required_option: noexec
   notify: *mount_option_notify
   ansible.builtin.set_fact:
     <<: *mount_option_set_fact
+  vars:
+    mount_point: /tmp
+    required_option: noexec
   changed_when: *mount_option_changed_when
 
 - name: 1.1.2.4 | PATCH | Ensure nosuid option set on /tmp partition
@@ -70,16 +75,17 @@
     - not prelim_tmp_svc
   tags:
     - level1-server
+    - automated
     - patch
     - mounts
     - rule_1.1.2.4
     - NIST800-53R5_CM-7
-  vars:
-    mount_point: /tmp
-    required_option: nosuid
   notify: *mount_option_notify
   ansible.builtin.set_fact:
     <<: *mount_option_set_fact
+  vars:
+    mount_point: /tmp
+    required_option: nosuid
   changed_when: *mount_option_changed_when
 
 # via systemd
@@ -92,6 +98,7 @@
     - amzn2023cis_rule_1_1_2_2 or amzn2023cis_rule_1_1_2_3 or amzn2023cis_rule_1_1_2_4
   tags:
     - level1-server
+    - automated
     - patch
     - mounts
     - rule_1.1.2.2
@@ -100,12 +107,12 @@
     - NIST800-53R5_CM-7
     - NIST800-53R5_AC-3
     - NIST800-53R5_MP-2
-  vars:
-    mount_point: /tmp
   ansible.builtin.template:
     src: etc/systemd/system/tmp.mount.j2
     dest: /etc/systemd/system/tmp.mount
     owner: root
     group: root
     mode: u-x,go-wx
+  vars:
+    mount_point: /tmp
   notify: Remount {{ mount_point }}
