@@ -19,7 +19,7 @@ provisioner:
       localhost:
         ansible_connection: local
         skip_reboot: true
-        setup_audit: false
-        run_audit: false
+        setup_audit: true
+        run_audit: true
 verifier:
   name: ansible

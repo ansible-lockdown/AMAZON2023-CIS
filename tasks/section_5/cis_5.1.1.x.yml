@@ -6,6 +6,7 @@
     - amzn2023cis_rule_5_1_1_1
   tags:
     - level1-server
+    - manual
     - patch
     - rsyslog
     - rule_5.1.1.1
@@ -17,9 +18,12 @@
     state: present
 
 - name: 5.1.1.2 | PATCH | Ensure rsyslog service is enabled
-  when: amzn2023cis_rule_5_1_1_2
+  when:
+    - amzn2023cis_rule_5_1_1_2
+    - not ansible_check_mode or 'rsyslog' in ansible_facts['packages']
   tags:
     - level1-server
+    - manual
     - patch
     - rsyslog
     - rule_5.1.1.2
@@ -28,6 +32,7 @@
   ansible.builtin.systemd:
     name: rsyslog
     enabled: true
+    state: started
 
 - name: 5.1.1.3 | PATCH | Ensure journald is configured to send logs to rsyslog
   when:
@@ -35,6 +40,7 @@
     - amzn2023cis_syslog_service == "rsyslog"
   tags:
     - level1-server
+    - manual
     - patch
     - rsyslog
     - rule_5.1.1.3
@@ -51,25 +57,57 @@
   notify: Restart rsyslog
 
 - name: 5.1.1.4 | PATCH | Ensure rsyslog default file permissions are configured
-  when: amzn2023cis_rule_5_1_1_4
+  when:
+    - amzn2023cis_rule_5_1_1_4
+    - not ansible_check_mode or 'rsyslog' in ansible_facts['packages']
   tags:
     - level1-server
+    - automated
     - patch
     - rsyslog
     - rule_5.1.1.4
     - NIST800-53R5_AC-3
     - NIST800-53R5_AC-6
     - NIST800-53R5_MP-2
-  ansible.builtin.lineinfile:
-    path: /etc/rsyslog.conf
-    regexp: ^\$FileCreateMode
-    line: $FileCreateMode 0640
   notify: Restart rsyslog
+  block:
+    - name: 5.1.1.4 | AUDIT | Ensure rsyslog default file permissions are configured | Find drop-in files
+      ansible.builtin.find:
+        paths: /etc/rsyslog.d
+        patterns: '*.conf'
+        contains: '^\s*(\$FileCreateMode\s+|.*\bfileCreateMode\s*=\s*"?)0?([1357][0-7]{2}|[0-7][1235-7][0-7]|[0-7]{2}[1-7])\b'
+      register: discovered_rsyslog_filecreatemode_dropins
+
+    - name: 5.1.1.4 | PATCH | Ensure rsyslog default file permissions are configured | Comment out permissive modes in drop-ins
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        regexp: '^([ \t]*(\$FileCreateMode\s+|.*\bfileCreateMode\s*=\s*"?)0?([1357][0-7]{2}|[0-7][1235-7][0-7]|[0-7]{2}[1-7])\b.*)$'
+        replace: '#\1'
+      loop: '{{ discovered_rsyslog_filecreatemode_dropins.files }}'
+
+    - name: 5.1.1.4 | PATCH | Ensure rsyslog default file permissions are configured | Comment out permissive mode in rsyslog.conf
+      ansible.builtin.replace:
+        path: /etc/rsyslog.conf
+        regexp: '^([ \t]*\$FileCreateMode\s+0?([1357][0-7]{2}|[0-7][1235-7][0-7]|[0-7]{2}[1-7])\b.*)$'
+        replace: '#\1'
+
+    - name: 5.1.1.4 | PATCH | Ensure rsyslog default file permissions are configured | Set mode in drop-in
+      ansible.builtin.lineinfile:
+        path: /etc/rsyslog.d/20-file-create-mode.conf
+        regexp: '^\s*#?\s*\$FileCreateMode\s'
+        line: $FileCreateMode 0640
+        create: true
+        owner: root
+        group: root
+        mode: u-x,g-wx,o-rwx
 
 - name: 5.1.1.5 | PATCH | Ensure logging is configured
-  when: amzn2023cis_rule_5_1_1_5
+  when:
+    - amzn2023cis_rule_5_1_1_5
+    - not ansible_check_mode or 'rsyslog' in ansible_facts['packages']
   tags:
     - level1-server
+    - manual
     - patch
     - rsyslog
     - rule_5.1.1.5
@@ -177,6 +215,7 @@
     - amzn2023cis_remote_log_server
   tags:
     - level1-server
+    - manual
     - patch
     - rsyslog
     - rule_5.1.1.6
@@ -195,9 +234,12 @@
   notify: Restart rsyslog
 
 - name: 5.1.1.7 | PATCH | Ensure rsyslog is not configured to receive logs from a remote client
-  when: amzn2023cis_rule_5_1_1_7
+  when:
+    - amzn2023cis_rule_5_1_1_7
+    - not ansible_check_mode or 'rsyslog' in ansible_facts['packages']
   tags:
     - level1-server
+    - automated
     - patch
     - rsyslog
     - rule_5.1.1.7
@@ -206,18 +248,22 @@
     - NIST800-53R5_AU-12
     - NIST800-53R5_CM-6
   block:
+    - name: 5.1.1.7 | AUDIT | Ensure rsyslog is not configured to receive logs from a remote client | Find drop-in files loading imtcp
+      when: not amzn2023cis_system_is_log_server
+      ansible.builtin.find:
+        paths: /etc/rsyslog.d
+        patterns: '*.conf'
+        contains: '^\s*(\$ModLoad\s+imtcp|\$InputTCPServerRun|module\(load="imtcp"|input\(type="imtcp")'
+      register: discovered_rsyslog_imtcp_dropins
+
     - name: 5.1.1.7 | PATCH | Ensure rsyslog is not configured to receive logs from a remote client | When not log host
       when: not amzn2023cis_system_is_log_server
       ansible.builtin.replace:
-        path: /etc/rsyslog.conf
-        regexp: '{{ item }}'
+        path: '{{ item }}'
+        regexp: '^([ \t]*(\$ModLoad\s+imtcp|\$InputTCPServerRun|module\(load="imtcp"|input\(type="imtcp").*)$'
         replace: '#\1'
       notify: Restart rsyslog
-      loop:
-        - ^(\$ModLoad imtcp)
-        - ^(\$InputTCPServerRun)
-        - ^(module\(load="imtcp"\))
-        - ^(input\(type="imtcp")
+      loop: "{{ ['/etc/rsyslog.conf'] + discovered_rsyslog_imtcp_dropins.files | map(attribute='path') | list }}"
 
     - name: 5.1.1.7 | PATCH | Ensure rsyslog is not configured to receive logs from a remote client | When log host
       when: amzn2023cis_system_is_log_server

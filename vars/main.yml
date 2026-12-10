@@ -1,15 +1,6 @@
 ---
 
-# Set default value for reboot value
-change_requires_reboot: false
-# The role discovers dynamically (in tasks/main.yml) whether it
-# is executed on a container image and sets the variable
-# system_is_container the true. Otherwise, the default value
-# 'false' is left unchanged.
-system_is_container: false
-
 min_ansible_version: 2.16.1
-update_audit_template: false
 # Ability to change the default shell
 # Note this can change how some of the ansible.builtin.shell tasks work and may require adjustments to args.executable for those tasks
 # Used mainly for overriding to use a more POSIX compliant shell such as dash or ash when running in a container environment
@@ -30,7 +21,7 @@ warn_count: 0
 
 gpg_key_package: system-release
 
-os_gpg_key_pubkey_name: gpg-pubkey-d832c631-6515c85e  # pragma: allowlist secret
+os_gpg_key_pubkey_name: gpg-pubkey-d832c631  # pragma: allowlist secret
 os_gpg_key_pubkey_content: Amazon Linux <amazon-linux@amazon.com> d832c631
 
 aide_packages:

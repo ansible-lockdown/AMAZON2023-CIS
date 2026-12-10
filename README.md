@@ -30,9 +30,8 @@
 ![Benchmark Version Main](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/AMAZON2023-CIS/benchmark-version-main.json)
 ![Benchmark Version Devel](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/AMAZON2023-CIS/benchmark-version-devel.json)
 
-[![Main Pipeline Status](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/main_pipeline_validation.yml/badge.svg?)](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/main_pipeline_validation.yml)
-
-[![Devel Pipeline Status](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/devel_pipeline_validation.yml/badge.svg?)](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/devel_pipeline_validation.yml)
+[![Main Pipeline Status](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/AMAZON2023-CIS/pipeline-main.json)](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/lockdown_workflow.yml)
+[![Devel Pipeline Status](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/AMAZON2023-CIS/pipeline-devel.json)](https://github.com/ansible-lockdown/AMAZON2023-CIS/actions/workflows/lockdown_workflow.yml)
 
 
 ![Devel Commits](https://img.shields.io/github/commit-activity/m/ansible-lockdown/AMAZON2023-CIS/devel?color=dark%20green&label=Devel%20Branch%20Commits)
@@ -47,7 +46,7 @@
 ![Private Release Branch](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/release-branch.json)
 ![Private Benchmark Version](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/benchmark-version.json)
 
-[![Private Remediate Pipeline](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/remediate.json)](https://github.com/ansible-lockdown/Private-AMAZON2023-CIS/actions/workflows/main_pipeline_validation.yml)
+[![Private Remediate Pipeline](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/pipeline-benchmark_v1.0.0.json)](https://github.com/ansible-lockdown/Private-AMAZON2023-CIS/actions/workflows/lockdown_workflow.yml)
 
 ![Private Pull Requests](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/prs.json)
 ![Private Closed Issues](https://img.shields.io/endpoint?url=https://ansible-lockdown.github.io/github_linux_IaC/badges/Private-AMAZON2023-CIS/issues-closed.json)
@@ -90,7 +89,7 @@ This role **will make changes to the system** which may have unintended conseque
 
 ## Coming From A Previous Release
 
-CIS release always contains changes, it is highly recommended to review the new references and available variables. This have changed significantly since ansible-lockdown initial release.
+A CIS release always contains changes, so review the new references and available variables. These have changed significantly since the initial ansible-lockdown release.
 This is now compatible with python3 if it is found to be the default interpreter. This does come with pre-requisites which it configures the system accordingly.
 
 Further details can be seen in the [Changelog](./Changelog.md)
@@ -107,7 +106,7 @@ This is managed using tags:
 - level2-server
 - level2-workstation
 
-The control found in defaults main also need to reflect this as this control the testing that takes place if you are using the audit component.
+The level variables in defaults/main/main.yml must match the tags you run, because they also control which tests the audit runs.
 
 ---
 
@@ -126,24 +125,25 @@ The control found in defaults main also need to reflect this as this control the
 
 **Technical Dependencies:**
 
-AMAZON 2023
+Amazon Linux 2023 - other versions are not supported.
 
-- Access to download or add the goss binary and content to the system if using auditing
-(other options are available on how to get the content to the system.)
-- Python3.8
-- Ansible 2.12+
-- python-def
-- libselinux-python
+- ansible-core 2.16.1 or newer
+- Collections listed in [collections/requirements.yml](collections/requirements.yml): `community.general`, `ansible.posix`
+- Python 3.9 on the managed host (the Amazon Linux 2023 system python)
+- python3-libselinux
+- If using the audit: access to download or add the syver binary and audit content to the system (other options are
+  available for getting the content onto the host)
 
 ---
 
 ## Auditing
 
-This can be turned on or off within defaults/main/audit.yml with the variable run_audit. The value is false by default, please refer to the wiki for more details. The defaults file also populates the goss checks to check only the controls that have been enabled in the ansible role.
+This can be turned on or off within defaults/main/audit.yml with the variable run_audit. The value is false by default, please refer to the wiki for more details. The defaults file also populates the audit checks to check only the controls that have been enabled in the ansible role.
 
 This is a much quicker, very lightweight, checking (where possible) config compliance and live/running settings.
 
-A new form of auditing has been developed, by using a small (12MB) go binary called [goss](https://github.com/krameff/goss) along with the relevant configurations to check. Without the need for infrastructure or other tooling.
+The audit uses a small go binary called [syver](https://github.com/krameff/syver), the continuation of [goss](https://github.com/krameff/goss), along with the relevant configurations to check. Without the need for infrastructure or other tooling.
+Syver is a signed fork that is regularly updated, and it reads the same goss audit content unchanged. Set `audit_bin_verify_signature: true` to verify the release signature before the binary is downloaded.
 This audit will not only check the config has the correct setting but aims to capture if it is running with that configuration also trying to remove [false positives](https://www.mindpointgroup.com/blog/is-compliance-scanning-still-relevant/) in the process.
 
 Refer to [AMAZON2023-CIS-Audit](https://github.com/ansible-lockdown/AMAZON2023-CIS-Audit).

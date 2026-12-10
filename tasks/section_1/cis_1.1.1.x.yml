@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_1_1_1_1
   tags:
     - level2-server
+    - automated
     - patch
     - rule_1.1.1.1
     - squashfs
@@ -13,7 +14,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install squashfs(\s|$)
-        line: install squashfs /bin/true
+        line: install squashfs /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -26,24 +27,37 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.1 | PATCH | Ensure mounting of squashfs filesystems is disabled | Disable squashfs
+      when: not system_is_container
       community.general.modprobe:
         name: squashfs
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_squashfs_unload.rc | default(0) != 0
+        - discovered_squashfs_unload.stderr | default('') is not search('in use')
+      register: discovered_squashfs_unload
+
+    - name: 1.1.1.1 | PATCH | Ensure mounting of squashfs filesystems is disabled | Reboot required while squashfs is in use
+      when:
+        - not system_is_container
+        - discovered_squashfs_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.2 | PATCH | Ensure mounting of udf filesystems is disabled
   when: amzn2023cis_rule_1_1_1_2
   tags:
     - level2-server
+    - automated
     - patch
     - rule_1.1.1.2
     - udf
+    - NIST800-53R5_CM-7
   block:
     - name: 1.1.1.2 | PATCH | Ensure mounting of udf filesystems is disabled | Edit modprobe config
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install udf(\s|$)
-        line: install udf /bin/true
+        line: install udf /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -56,15 +70,27 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.2 | PATCH | Ensure mounting of udf filesystems is disabled | Disable udf
+      when: not system_is_container
       community.general.modprobe:
         name: udf
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_udf_unload.rc | default(0) != 0
+        - discovered_udf_unload.stderr | default('') is not search('in use')
+      register: discovered_udf_unload
+
+    - name: 1.1.1.2 | PATCH | Ensure mounting of udf filesystems is disabled | Reboot required while udf is in use
+      when:
+        - not system_is_container
+        - discovered_udf_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.3 | PATCH | Ensure mounting of cramfs filesystems is disabled
   when: amzn2023cis_rule_1_1_1_3
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.1.1.3
     - cramfs
@@ -74,7 +100,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install cramfs(\s|$)
-        line: install cramfs /bin/true
+        line: install cramfs /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -87,15 +113,27 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.3 | PATCH | Ensure mounting of cramfs filesystems is disabled | Disable cramfs
+      when: not system_is_container
       community.general.modprobe:
         name: cramfs
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_cramfs_unload.rc | default(0) != 0
+        - discovered_cramfs_unload.stderr | default('') is not search('in use')
+      register: discovered_cramfs_unload
+
+    - name: 1.1.1.3 | PATCH | Ensure mounting of cramfs filesystems is disabled | Reboot required while cramfs is in use
+      when:
+        - not system_is_container
+        - discovered_cramfs_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.4 | PATCH | Ensure mounting of freevxfs filesystems is disabled
   when: amzn2023cis_rule_1_1_1_4
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.1.1.4
     - freevxfs
@@ -105,7 +143,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install freevxfs(\s|$)
-        line: install freevxfs /bin/true
+        line: install freevxfs /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -118,15 +156,27 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.4 | PATCH | Ensure mounting of freevxfs filesystems is disabled | Disable freevxfs
+      when: not system_is_container
       community.general.modprobe:
         name: freevxfs
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_freevxfs_unload.rc | default(0) != 0
+        - discovered_freevxfs_unload.stderr | default('') is not search('in use')
+      register: discovered_freevxfs_unload
+
+    - name: 1.1.1.4 | PATCH | Ensure mounting of freevxfs filesystems is disabled | Reboot required while freevxfs is in use
+      when:
+        - not system_is_container
+        - discovered_freevxfs_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.5 | PATCH | Ensure mounting of jffs2 filesystems is disabled
   when: amzn2023cis_rule_1_1_1_5
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.1.1.5
     - jffs2
@@ -136,7 +186,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install jffs2(\s|$)
-        line: install jffs2 /bin/true
+        line: install jffs2 /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -149,15 +199,27 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.5 | PATCH | Ensure mounting of jffs2 filesystems is disabled | Disable jffs2
+      when: not system_is_container
       community.general.modprobe:
         name: jffs2
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_jffs2_unload.rc | default(0) != 0
+        - discovered_jffs2_unload.stderr | default('') is not search('in use')
+      register: discovered_jffs2_unload
+
+    - name: 1.1.1.5 | PATCH | Ensure mounting of jffs2 filesystems is disabled | Reboot required while jffs2 is in use
+      when:
+        - not system_is_container
+        - discovered_jffs2_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.6 | PATCH | Ensure mounting of hfs filesystems is disabled
   when: amzn2023cis_rule_1_1_1_6
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.1.1.6
     - hfs
@@ -167,7 +229,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install hfs(\s|$)
-        line: install hfs /bin/true
+        line: install hfs /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -180,15 +242,27 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.6 | PATCH | Ensure mounting of hfs filesystems is disabled | Disable hfs
+      when: not system_is_container
       community.general.modprobe:
         name: hfs
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_hfs_unload.rc | default(0) != 0
+        - discovered_hfs_unload.stderr | default('') is not search('in use')
+      register: discovered_hfs_unload
+
+    - name: 1.1.1.6 | PATCH | Ensure mounting of hfs filesystems is disabled | Reboot required while hfs is in use
+      when:
+        - not system_is_container
+        - discovered_hfs_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
 - name: 1.1.1.7 | PATCH | Ensure mounting of hfsplus filesystems is disabled
   when: amzn2023cis_rule_1_1_1_7
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.1.1.7
     - hfsplus
@@ -198,7 +272,7 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install hfsplus(\s|$)
-        line: install hfsplus /bin/true
+        line: install hfsplus /bin/false
         create: true
         mode: u-x,go-rwx
 
@@ -211,7 +285,18 @@
         mode: u-x,go-rwx
 
     - name: 1.1.1.7 | PATCH | Ensure mounting of hfsplus filesystems is disabled | Disable hfsplus
+      when: not system_is_container
       community.general.modprobe:
         name: hfsplus
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_hfsplus_unload.rc | default(0) != 0
+        - discovered_hfsplus_unload.stderr | default('') is not search('in use')
+      register: discovered_hfsplus_unload
+
+    - name: 1.1.1.7 | PATCH | Ensure mounting of hfsplus filesystems is disabled | Reboot required while hfsplus is in use
+      when:
+        - not system_is_container
+        - discovered_hfsplus_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true

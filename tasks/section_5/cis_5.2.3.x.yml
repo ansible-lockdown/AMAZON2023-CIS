@@ -5,6 +5,7 @@
   when: amzn2023cis_rule_5_2_3_1
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.1
@@ -17,6 +18,7 @@
   when: amzn2023cis_rule_5_2_3_2
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.2
@@ -29,6 +31,7 @@
   when: amzn2023cis_rule_5_2_3_3
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.3
@@ -41,6 +44,7 @@
   when: amzn2023cis_rule_5_2_3_4
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.4
@@ -54,6 +58,7 @@
   when: amzn2023cis_rule_5_2_3_5
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.5
@@ -67,6 +72,7 @@
   when: amzn2023cis_rule_5_2_3_6
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.6
@@ -80,10 +86,11 @@
   when: amzn2023cis_rule_5_2_3_7
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.7
-    - NIST800-53R5_AU-
+    - NIST800-53R5_AU-3
   ansible.builtin.set_fact:
     update_audit_template: true
 
@@ -92,6 +99,7 @@
   when: amzn2023cis_rule_5_2_3_8
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.8
@@ -104,6 +112,7 @@
   when: amzn2023cis_rule_5_2_3_9
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.9
@@ -117,6 +126,7 @@
   when: amzn2023cis_rule_5_2_3_10
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.10
@@ -129,6 +139,7 @@
   when: amzn2023cis_rule_5_2_3_11
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.11
@@ -141,6 +152,7 @@
   when: amzn2023cis_rule_5_2_3_12
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.12
@@ -153,6 +165,7 @@
   when: amzn2023cis_rule_5_2_3_13
   tags:
     - level2-server
+    - automated
     - auditd
     - patch
     - rule_5.2.3.13
@@ -166,6 +179,7 @@
   when: amzn2023cis_rule_5_2_3_14
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.14
@@ -179,6 +193,7 @@
   when: amzn2023cis_rule_5_2_3_15
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.15
@@ -193,6 +208,7 @@
   when: amzn2023cis_rule_5_2_3_16
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.16
@@ -207,6 +223,7 @@
   when: amzn2023cis_rule_5_2_3_17
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.17
@@ -221,6 +238,7 @@
   when: amzn2023cis_rule_5_2_3_18
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.18
@@ -235,6 +253,7 @@
   when: amzn2023cis_rule_5_2_3_19
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.19
@@ -248,6 +267,7 @@
   when: amzn2023cis_rule_5_2_3_20
   tags:
     - level2-server
+    - automated
     - patch
     - auditd
     - rule_5.2.3.20
@@ -263,7 +283,7 @@
   tags:
     - level2-server
     - manual
-    - patch
+    - audit
     - auditd
     - rule_5.2.3.21
     - NIST800-53R5_AU-3
@@ -274,5 +294,5 @@
 - name: Auditd | 5.2.3 | Auditd controls updated
   when: update_audit_template
   ansible.builtin.debug:
-    msg: Auditd Controls handled in POST using template - updating /etc/auditd/rules.d/99_auditd.rules
+    msg: Auditd Controls handled in POST using template - updating /etc/audit/rules.d/99_auditd.rules
   changed_when: false

@@ -4,21 +4,31 @@
   when: amzn2023cis_rule_1_7_1
   tags:
     - level1-server
+    - automated
     - banner
     - patch
     - rule_1.7.1
     - NIST800-53R5_CM-3
-  ansible.builtin.template:
-    src: etc/motd.j2
-    dest: /etc/motd
-    owner: root
-    group: root
-    mode: u-x,go-wx
+  block:
+    - name: 1.7.1 | PATCH | Ensure message of the day is configured properly | Disable update-motd regeneration
+      when: "'update-motd' in ansible_facts['packages']"
+      ansible.builtin.command: update-motd --disable
+      args:
+        creates: /var/lib/update-motd/disabled
+
+    - name: 1.7.1 | PATCH | Ensure message of the day is configured properly | motd
+      ansible.builtin.template:
+        src: etc/motd.j2
+        dest: /etc/motd
+        owner: root
+        group: root
+        mode: u-x,go-wx
 
 - name: 1.7.2 | PATCH | Ensure local login warning banner is configured properly
   when: amzn2023cis_rule_1_7_2
   tags:
     - level1-server
+    - automated
     - patch
     - rule_1.7.2
     - NIST800-53R5_CM-1
@@ -48,6 +58,7 @@
   when: amzn2023cis_rule_1_7_3
   tags:
     - level1-server
+    - automated
     - banner
     - patch
     - rule_1.7.3
@@ -78,6 +89,7 @@
   when: amzn2023cis_rule_1_7_4
   tags:
     - level1-server
+    - automated
     - perms
     - patch
     - rule_1.7.4
@@ -93,6 +105,7 @@
   when: amzn2023cis_rule_1_7_5
   tags:
     - level1-server
+    - automated
     - perms
     - patch
     - rule_1.7.5
@@ -108,6 +121,7 @@
   when: amzn2023cis_rule_1_7_6
   tags:
     - level1-server
+    - automated
     - perms
     - patch
     - rule_1.7.6

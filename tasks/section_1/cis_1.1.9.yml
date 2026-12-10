@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_1_1_9
   tags:
     - level1-server
+    - automated
     - patch
     - mounts
     - removable_storage
@@ -14,17 +15,28 @@
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/CIS.conf
         regexp: ^(#)?install usb-storage(\s|$)
-        line: install usb-storage /bin/true
+        line: install usb-storage /bin/false
         create: true
         owner: root
         group: root
         mode: u-x,go-rwx
 
-    - name: 1.1.9 | PATCH | Ensure usb-storage is disabled | Edit modprobe config
+    - name: 1.1.9 | PATCH | Ensure usb-storage is disabled | Disable usb-storage
+      when: not system_is_container
       community.general.modprobe:
         name: usb-storage
         state: absent
-      when: not system_is_container
+      failed_when:
+        - discovered_usb_storage_unload.rc | default(0) != 0
+        - discovered_usb_storage_unload.stderr | default('') is not search('in use')
+      register: discovered_usb_storage_unload
+
+    - name: 1.1.9 | PATCH | Ensure usb-storage is disabled | Reboot required while usb-storage is in use
+      when:
+        - not system_is_container
+        - discovered_usb_storage_unload.stderr | default('') is search('in use')
+      ansible.builtin.set_fact:
+        change_requires_reboot: true
 
     - name: 1.1.9 | PATCH | Ensure usb-storage is disabled | blacklist
       ansible.builtin.lineinfile:

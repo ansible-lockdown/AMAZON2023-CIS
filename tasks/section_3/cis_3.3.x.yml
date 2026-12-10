@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_3_3_1
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.1
@@ -12,7 +13,29 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys: "{{ ['net.ipv4.conf.all.accept_source_route', 'net.ipv4.conf.default.accept_source_route'] + ['net.ipv6.conf.all.accept_source_route', 'net.ipv6.conf.default.accept_source_route'] }}"
   block:
+    - name: 3.3.1 | AUDIT | Ensure source routed packets are not accepted | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_1.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_1
+
+    - name: 3.3.1 | PATCH | Ensure source routed packets are not accepted | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_1.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.1 | PATCH | Ensure source routed packets are not accepted | IPv4 | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -23,7 +46,6 @@
         msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv4_sysctl.conf
 
     - name: 3.3.1 | PATCH | Ensure source routed packets are not accepted | IPv6
-      when: amzn2023cis_ipv6_required
       block:
         - name: 3.3.1 | PATCH | Ensure source routed packets are not accepted | IPv6 | Set Fact
           ansible.builtin.set_fact:
@@ -37,6 +59,7 @@
   when: amzn2023cis_rule_3_3_2
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.2
@@ -45,7 +68,29 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys: "{{ ['net.ipv4.conf.all.accept_redirects', 'net.ipv4.conf.default.accept_redirects'] + ['net.ipv6.conf.all.accept_redirects', 'net.ipv6.conf.default.accept_redirects'] }}"
   block:
+    - name: 3.3.2 | AUDIT | Ensure ICMP redirects are not accepted | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_2.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_2
+
+    - name: 3.3.2 | PATCH | Ensure ICMP redirects are not accepted | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_2.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.2 | PATCH | Ensure ICMP redirects are not accepted | IPv4 | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -56,7 +101,6 @@
         msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv4_sysctl.conf
 
     - name: 3.3.2 | PATCH | Ensure ICMP redirects are not accepted | IPv6
-      when: amzn2023cis_ipv6_required
       block:
         - name: 3.3.2 | PATCH | Ensure ICMP redirects are not accepted | IPv6 | Set Fact
           ansible.builtin.set_fact:
@@ -70,6 +114,7 @@
   when: amzn2023cis_rule_3_3_3
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.3
@@ -78,7 +123,31 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys:
+      - net.ipv4.conf.all.secure_redirects
+      - net.ipv4.conf.default.secure_redirects
   block:
+    - name: 3.3.3 | AUDIT | Ensure secure ICMP redirects are not accepted | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_3.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_3
+
+    - name: 3.3.3 | PATCH | Ensure secure ICMP redirects are not accepted | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_3.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.3 | PATCH | Ensure secure ICMP redirects are not accepted | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -92,11 +161,36 @@
   when: amzn2023cis_rule_3_3_4
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.4
     - NIST800-53R5_AU-3
+  vars:
+    sysctl_value: '1'
+    sysctl_keys:
+      - net.ipv4.conf.all.log_martians
+      - net.ipv4.conf.default.log_martians
   block:
+    - name: 3.3.4 | AUDIT | Ensure suspicious packets are logged | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_4.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_4
+
+    - name: 3.3.4 | PATCH | Ensure suspicious packets are logged | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_4.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.4 | PATCH | Ensure suspicious packets are logged | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -110,6 +204,7 @@
   when: amzn2023cis_rule_3_3_5
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.5
@@ -118,13 +213,36 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '1'
+    sysctl_keys:
+      - net.ipv4.icmp_echo_ignore_broadcasts
   block:
+    - name: 3.3.5 | AUDIT | Ensure broadcast ICMP requests are ignored | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_5.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_5
+
+    - name: 3.3.5 | PATCH | Ensure broadcast ICMP requests are ignored | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_5.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.5 | PATCH | Ensure broadcast ICMP requests are ignored | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
         amzn2023cis_flush_ipv4_route: true
 
-    - name: 3.3.5 | PATCH | Ensure broadcast ICMP requests are ignored"
+    - name: 3.3.5 | PATCH | Ensure broadcast ICMP requests are ignored
       ansible.builtin.debug:
         msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv4_sysctl.conf
 
@@ -132,6 +250,7 @@
   when: amzn2023cis_rule_3_3_6
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.6
@@ -140,7 +259,30 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '1'
+    sysctl_keys:
+      - net.ipv4.icmp_ignore_bogus_error_responses
   block:
+    - name: 3.3.6 | AUDIT | Ensure bogus ICMP responses are ignored | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_6.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_6
+
+    - name: 3.3.6 | PATCH | Ensure bogus ICMP responses are ignored | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_6.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.6 | PATCH | Ensure bogus ICMP responses are ignored | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -154,6 +296,7 @@
   when: amzn2023cis_rule_3_3_7
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.7
@@ -162,7 +305,31 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '1'
+    sysctl_keys:
+      - net.ipv4.conf.all.rp_filter
+      - net.ipv4.conf.default.rp_filter
   block:
+    - name: 3.3.7 | AUDIT | Ensure Reverse Path Filtering is enabled | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_7.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_7
+
+    - name: 3.3.7 | PATCH | Ensure Reverse Path Filtering is enabled | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_7.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.7 | PATCH | Ensure Reverse Path Filtering is enabled | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -176,6 +343,7 @@
   when: amzn2023cis_rule_3_3_8
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.8
@@ -184,7 +352,30 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '1'
+    sysctl_keys:
+      - net.ipv4.tcp_syncookies
   block:
+    - name: 3.3.8 | AUDIT | Ensure TCP SYN Cookies is enabled | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_8.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_8
+
+    - name: 3.3.8 | PATCH | Ensure TCP SYN Cookies is enabled | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_8.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.8 | PATCH | Ensure TCP SYN Cookies is enabled | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -195,11 +386,10 @@
         msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv4_sysctl.conf
 
 - name: 3.3.9 | PATCH | Ensure IPv6 router advertisements are not accepted
-  when:
-    - amzn2023cis_ipv6_required
-    - amzn2023cis_rule_3_3_9
+  when: amzn2023cis_rule_3_3_9
   tags:
     - level1-server
+    - automated
     - sysctl
     - patch
     - rule_3.3.9
@@ -208,7 +398,31 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  vars:
+    sysctl_value: '0'
+    sysctl_keys:
+      - net.ipv6.conf.all.accept_ra
+      - net.ipv6.conf.default.accept_ra
   block:
+    - name: 3.3.9 | AUDIT | Ensure IPv6 router advertisements are not accepted | Find files setting the parameters
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -Els -- '^[[:space:]]*-?({{ sysctl_keys | map('replace', '.', '[./]') | join('|') }})[[:space:]]*=' /etc/sysctl.conf /etc/sysctl.d/*.conf
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: discovered_sysctl_conflicts_3_3_9.rc not in [ 0, 1, 2 ]
+      register: discovered_sysctl_conflicts_3_3_9
+
+    - name: 3.3.9 | PATCH | Ensure IPv6 router advertisements are not accepted | Comment out conflicting entries
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([ \t]*-?(?:{{ sysctl_keys | map("replace", ".", "[./]") | join("|") }})[ \t]*=[ \t]*(?![ \t]|{{ sysctl_value }}[ \t]*$).*)$'
+        replace: '# \1'
+      loop: "{{ discovered_sysctl_conflicts_3_3_9.stdout_lines }}"
+      notify: Reload sysctl
+
     - name: 3.3.9 | PATCH | Ensure IPv6 router advertisements are not accepted | IPv6 | Set Fact
       ansible.builtin.set_fact:
         amzn2023cis_sysctl_update: true
@@ -216,4 +430,4 @@
 
     - name: 3.3.9 | PATCH | Ensure IPv6 router advertisements are not accepted | IPv6
       ansible.builtin.debug:
-        msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv6_sysctl
+        msg: Control being set via Handler 'update sysctl' which writes to /etc/sysctl.d/60-netipv6_sysctl.conf

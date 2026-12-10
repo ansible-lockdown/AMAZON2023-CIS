@@ -4,6 +4,7 @@
   when: amzn2023cis_rule_4_2_1
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - permissions
@@ -20,6 +21,7 @@
   when: amzn2023cis_rule_4_2_2
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - permissions
@@ -49,6 +51,7 @@
   when: amzn2023cis_rule_4_2_3
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.3
@@ -77,6 +80,7 @@
   when: amzn2023cis_rule_4_2_4
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.4
@@ -89,6 +93,8 @@
         path: '{{ amzn2023cis_sshd_config_file }}'
         regexp: ^AllowUsers
         line: AllowUsers {{ amzn2023cis_sshd_allowusers }}
+        insertbefore: '(?i)^\s*(Include|Match)\s'
+        firstmatch: true
         validate: sshd -t -f %s
       notify: Restart sshd
 
@@ -98,6 +104,8 @@
         path: '{{ amzn2023cis_sshd_config_file }}'
         regexp: ^AllowGroups
         line: AllowGroups {{ amzn2023cis_sshd_allowgroups }}
+        insertbefore: '(?i)^\s*(Include|Match)\s'
+        firstmatch: true
         validate: sshd -t -f %s
       notify: Restart sshd
 
@@ -107,6 +115,8 @@
         path: '{{ amzn2023cis_sshd_config_file }}'
         regexp: ^DenyUsers
         line: DenyUsers {{ amzn2023cis_sshd_denyusers }}
+        insertbefore: '(?i)^\s*(Include|Match)\s'
+        firstmatch: true
         validate: sshd -t -f %s
       notify: Restart sshd
 
@@ -116,6 +126,8 @@
         path: '{{ amzn2023cis_sshd_config_file }}'
         regexp: ^DenyGroups
         line: DenyGroups {{ amzn2023cis_sshd_denygroups }}
+        insertbefore: '(?i)^\s*(Include|Match)\s'
+        firstmatch: true
         validate: sshd -t -f %s
       notify: Restart sshd
 
@@ -123,26 +135,44 @@
   when: amzn2023cis_rule_4_2_5
   tags:
     - level1-server
+    - automated
     - patch
-    - sshs
+    - ssh
     - rule_4.2.5
     - NIST800-53R5_AU-2
     - NIST800-53R5_AU-12
     - NIST800-53R5_SI-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#LogLevel|^LogLevel
-    line: LogLevel {{ amzn2023cis_ssh_loglevel }}
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.5 | PATCH | Ensure SSH LogLevel is appropriate | Comment out other global LogLevel entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*LogLevel(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_ssh_loglevel | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.5 | PATCH | Ensure SSH LogLevel is appropriate | Set LogLevel in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*LogLevel(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_ssh_loglevel | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nLogLevel {{ amzn2023cis_ssh_loglevel }}\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.6 | PATCH | Ensure SSH PAM is enabled
   when: amzn2023cis_rule_4_2_6
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.6
@@ -151,38 +181,72 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#UsePAM|^UsePAM
-    line: UsePAM yes
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.6 | PATCH | Ensure SSH PAM is enabled | Comment out other global UsePAM entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*UsePAM(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*yes[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.6 | PATCH | Ensure SSH PAM is enabled | Set UsePAM in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*UsePAM(?:[ \t]+|[ \t]*=[ \t]*)yes[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nUsePAM yes\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.7 | PATCH | Ensure SSH root login is disabled
   when: amzn2023cis_rule_4_2_7
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.7
     - NIST800-53R5_AC-6
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#PermitRootLogin|^PermitRootLogin
-    line: PermitRootLogin no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.7 | PATCH | Ensure SSH root login is disabled | Comment out other global PermitRootLogin entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*PermitRootLogin(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.7 | PATCH | Ensure SSH root login is disabled | Set PermitRootLogin in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*PermitRootLogin(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nPermitRootLogin no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.8 | PATCH | Ensure SSH HostbasedAuthentication is disabled
   when: amzn2023cis_rule_4_2_8
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.8
@@ -191,20 +255,37 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#HostbasedAuthentication|^HostbasedAuthentication
-    line: HostbasedAuthentication no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.8 | PATCH | Ensure SSH HostbasedAuthentication is disabled | Comment out other global HostbasedAuthentication entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*HostbasedAuthentication(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.8 | PATCH | Ensure SSH HostbasedAuthentication is disabled | Set HostbasedAuthentication in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*HostbasedAuthentication(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nHostbasedAuthentication no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.9 | PATCH | Ensure SSH PermitEmptyPasswords is disabled
   when: amzn2023cis_rule_4_2_9
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.9
@@ -213,20 +294,37 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#PermitEmptyPasswords|^PermitEmptyPasswords
-    line: PermitEmptyPasswords no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.9 | PATCH | Ensure SSH PermitEmptyPasswords is disabled | Comment out other global PermitEmptyPasswords entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*PermitEmptyPasswords(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.9 | PATCH | Ensure SSH PermitEmptyPasswords is disabled | Set PermitEmptyPasswords in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*PermitEmptyPasswords(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nPermitEmptyPasswords no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.10 | PATCH | Ensure SSH PermitUserEnvironment is disabled
   when: amzn2023cis_rule_4_2_10
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.10
@@ -235,20 +333,37 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#PermitUserEnvironment|^PermitUserEnvironment
-    line: PermitUserEnvironment no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.10 | PATCH | Ensure SSH PermitUserEnvironment is disabled | Comment out other global PermitUserEnvironment entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*PermitUserEnvironment(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.10 | PATCH | Ensure SSH PermitUserEnvironment is disabled | Set PermitUserEnvironment in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*PermitUserEnvironment(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nPermitUserEnvironment no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.11 | PATCH | Ensure SSH IgnoreRhosts is enabled
   when: amzn2023cis_rule_4_2_11
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.11
@@ -257,35 +372,72 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ amzn2023cis_sshd_config_file }}'
-    regexp: ^#IgnoreRhosts|^IgnoreRhosts
-    line: IgnoreRhosts yes
-    validate: sshd -t -f %s
   notify: Restart sshd
+  block:
+    - name: 4.2.11 | PATCH | Ensure SSH IgnoreRhosts is enabled | Comment out other global IgnoreRhosts entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*IgnoreRhosts(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*yes[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.11 | PATCH | Ensure SSH IgnoreRhosts is enabled | Set IgnoreRhosts in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*IgnoreRhosts(?:[ \t]+|[ \t]*=[ \t]*)yes[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nIgnoreRhosts yes\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.12 | PATCH | Ensure SSH X11 forwarding is disabled
   when: amzn2023cis_rule_4_2_12
   tags:
     - level2-server
+    - automated
     - patch
     - ssh
     - rule_4.2.12
     - NIST800-53R5_CM-7
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#X11Forwarding|^X11Forwarding
-    line: X11Forwarding no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.12 | PATCH | Ensure SSH X11 forwarding is disabled | Comment out other global X11Forwarding entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*X11Forwarding(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.12 | PATCH | Ensure SSH X11 forwarding is disabled | Set X11Forwarding in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*X11Forwarding(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nX11Forwarding no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.13 | PATCH | Ensure SSH AllowTcpForwarding is disabled
   when: amzn2023cis_rule_4_2_13
   tags:
     - level2-server
+    - automated
     - patch
     - ssh
     - rule_4.2.13
@@ -294,20 +446,37 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#AllowTcpForwarding|^AllowTcpForwarding
-    line: AllowTcpForwarding no
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.13 | PATCH | Ensure SSH AllowTcpForwarding is disabled | Comment out other global AllowTcpForwarding entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*AllowTcpForwarding(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*no[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.13 | PATCH | Ensure SSH AllowTcpForwarding is disabled | Set AllowTcpForwarding in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*AllowTcpForwarding(?:[ \t]+|[ \t]*=[ \t]*)no[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nAllowTcpForwarding no\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.14 | PATCH | Ensure system-wide crypto policy is not over-ridden
   when: amzn2023cis_rule_4_2_14
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.14
@@ -316,24 +485,29 @@
     - NIST800-53R5_IA-5
   block:
     - name: 4.2.14 | AUDIT | Ensure system-wide crypto policy is not over-ridden
-      ansible.builtin.shell: grep -i '^\s*CRYPTO_POLICY=' /etc/sysconfig/sshd
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -i '^\s*CRYPTO_POLICY=' /etc/sysconfig/sshd
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
       failed_when: ( discovered_crypto_discovery.rc not in [ 0, 1 ] )
       register: discovered_crypto_discovery
 
     - name: 4.2.14 | PATCH | Ensure system-wide crypto policy is not over-ridden | Comment out CRYPTO_POLICY
-      when: discovered_crypto_discovery.stdout | length > 0
       ansible.builtin.replace:
-        path: /etc/sysconfig/sshd
+        path: '{{ item }}'
         regexp: '(?i)^\s*(CRYPTO_POLICY\s*=.*)$'
         replace: '# \1'
+      loop: "{{ (['/etc/sysconfig/sshd'] if discovered_crypto_discovery.stdout | length > 0 else []) + prelim_sshd_conf_files.files | map(attribute='path') | list }}"
       notify: Restart sshd
 
 - name: 4.2.15 | PATCH | Ensure SSH warning banner is configured
   when: amzn2023cis_rule_4_2_15
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.15
@@ -342,34 +516,72 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ amzn2023cis_sshd_config_file }}'
-    regexp: ^Banner
-    line: Banner /etc/issue.net
   notify: Restart sshd
+  block:
+    - name: 4.2.15 | PATCH | Ensure SSH warning banner is configured | Comment out other global Banner entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*Banner(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*/etc/issue\.net[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.15 | PATCH | Ensure SSH warning banner is configured | Set Banner in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*Banner(?:[ \t]+|[ \t]*=[ \t]*)/etc/issue\.net[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nBanner /etc/issue.net\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.16 | PATCH | Ensure SSH MaxAuthTries is set to 4 or less
   when: amzn2023cis_rule_4_2_16
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.16
     - NIST800-53R5_AU-3
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^(#)?MaxAuthTries \d
-    line: MaxAuthTries {{ amzn2023cis_ssh_maxauthtries }}
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.16 | PATCH | Ensure SSH MaxAuthTries is set to 4 or less | Comment out other global MaxAuthTries entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*MaxAuthTries(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_ssh_maxauthtries | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.16 | PATCH | Ensure SSH MaxAuthTries is set to 4 or less | Set MaxAuthTries in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*MaxAuthTries(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_ssh_maxauthtries | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nMaxAuthTries {{ amzn2023cis_ssh_maxauthtries }}\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.17 | PATCH | Ensure SSH MaxStartups is configured
   when: amzn2023cis_rule_4_2_17
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.17
@@ -378,20 +590,37 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#MaxStartups|^MaxStartups
-    line: MaxStartups 10:30:60
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.17 | PATCH | Ensure SSH MaxStartups is configured | Comment out other global MaxStartups entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*MaxStartups(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*10:30:60[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.17 | PATCH | Ensure SSH MaxStartups is configured | Set MaxStartups in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*MaxStartups(?:[ \t]+|[ \t]*=[ \t]*)10:30:60[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nMaxStartups 10:30:60\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.18 | PATCH | Ensure SSH MaxSessions is set to 10 or less
   when: amzn2023cis_rule_4_2_18
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.18
@@ -400,38 +629,72 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#MaxSessions|^MaxSessions
-    line: MaxSessions {{ amzn2023cis_ssh_maxsessions }}
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.18 | PATCH | Ensure SSH MaxSessions is set to 10 or less | Comment out other global MaxSessions entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*MaxSessions(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_ssh_maxsessions | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.18 | PATCH | Ensure SSH MaxSessions is set to 10 or less | Set MaxSessions in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*MaxSessions(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_ssh_maxsessions | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nMaxSessions {{ amzn2023cis_ssh_maxsessions }}\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.19 | PATCH | Ensure SSH LoginGraceTime is set to one minute or less
   when: amzn2023cis_rule_4_2_19
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.19
     - NIST800-53R5_CM-6
-  ansible.builtin.lineinfile:
-    path: '{{ item.path }}'
-    regexp: ^#LoginGraceTime|^LoginGraceTime
-    line: LoginGraceTime {{ amzn2023cis_sshd_logingracetime }}
-    validate: sshd -t -f %s
-  with_items:
-    - '{{ prelim_sshd_conf_files.files }}'
-    - '{{ prelim_main_sshd_cfg.stat }}'
   notify: Restart sshd
+  block:
+    - name: 4.2.19 | PATCH | Ensure SSH LoginGraceTime is set to one minute or less | Comment out other global LoginGraceTime entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*LoginGraceTime(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_sshd_logingracetime | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.19 | PATCH | Ensure SSH LoginGraceTime is set to one minute or less | Set LoginGraceTime in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*LoginGraceTime(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_sshd_logingracetime | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nLoginGraceTime {{ amzn2023cis_sshd_logingracetime }}\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
 
 - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured
   when: amzn2023cis_rule_4_2_20
   tags:
     - level1-server
+    - automated
     - patch
     - ssh
     - rule_4.2.20
@@ -440,25 +703,52 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
+  notify: Restart sshd
   block:
-    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Add line in sshd_config for ClientAliveInterval
-      ansible.builtin.lineinfile:
+    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Comment out other global ClientAliveInterval entries
+      ansible.builtin.replace:
         path: '{{ item.path }}'
-        regexp: ^ClientAliveInterval
-        line: ClientAliveInterval {{ amzn2023cis_sshd_clientaliveinterval }}
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*ClientAliveInterval(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_sshd_clientaliveinterval | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
         validate: sshd -t -f %s
       with_items:
         - '{{ prelim_sshd_conf_files.files }}'
         - '{{ prelim_main_sshd_cfg.stat }}'
-      notify: Restart sshd
 
-    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Ensure SSH ClientAliveCountMax set to <= 3
-      ansible.builtin.lineinfile:
+    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Set ClientAliveInterval in the global section
+      ansible.builtin.replace:
         path: '{{ item.path }}'
-        regexp: ^ClientAliveCountMax
-        line: ClientAliveCountMax {{ amzn2023cis_sshd_clientalivecountmax }}
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*ClientAliveInterval(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_sshd_clientaliveinterval | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nClientAliveInterval {{ amzn2023cis_sshd_clientaliveinterval }}\n'
         validate: sshd -t -f %s
       with_items:
         - '{{ prelim_sshd_conf_files.files }}'
         - '{{ prelim_main_sshd_cfg.stat }}'
-      notify: Restart sshd
+
+    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Comment out other global ClientAliveCountMax entries
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)^([ \t]*ClientAliveCountMax(?:[ \t]+|[ \t]*=[ \t]*)(?![ \t]*{{ amzn2023cis_sshd_clientalivecountmax | string | regex_escape }}[ \t]*$).*)$'
+        replace: '# \1'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'
+
+    - name: 4.2.20 | PATCH | Ensure SSH Idle Timeout Interval is configured | Set ClientAliveCountMax in the global section
+      ansible.builtin.replace:
+        path: '{{ item.path }}'
+        after: '\A'
+        before: '(?:(?im:^[ \t]*Match\s)|\Z)'
+        regexp: '(?i)\A(?![\s\S]*^[ \t]*ClientAliveCountMax(?:[ \t]+|[ \t]*=[ \t]*){{ amzn2023cis_sshd_clientalivecountmax | string | regex_escape }}[ \t]*$)([\s\S]*?)\n?\Z'
+        replace: '\1\nClientAliveCountMax {{ amzn2023cis_sshd_clientalivecountmax }}\n'
+        validate: sshd -t -f %s
+      with_items:
+        - '{{ prelim_sshd_conf_files.files }}'
+        - '{{ prelim_main_sshd_cfg.stat }}'

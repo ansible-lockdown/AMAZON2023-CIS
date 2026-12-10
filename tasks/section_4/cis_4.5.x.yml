@@ -1,9 +1,57 @@
 ---
 
+- name: PRELIM | 4.5.x | AUDIT | Discover the selected authselect profile
+  when: amzn2023cis_rule_4_5_1 or amzn2023cis_rule_4_5_2 or amzn2023cis_rule_4_5_3 or amzn2023cis_rule_4_5_4
+  tags: always
+  block:
+    - name: PRELIM | 4.5.x | AUDIT | Discover the selected authselect profile | Read authselect.conf
+      ansible.builtin.shell: |
+        set -o pipefail
+        head -1 /etc/authselect/authselect.conf | grep -v '^\s*$'
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
+      changed_when: false
+      check_mode: false
+      failed_when: prelim_authselect_conf_profile.rc not in [ 0, 1 ]
+      register: prelim_authselect_conf_profile
+
+    - name: PRELIM | 4.5.x | AUDIT | Discover the selected authselect profile | Set the PAM file location
+      ansible.builtin.set_fact:
+        discovered_pam_authselect_custom: "{{ amzn2023cis_allow_authselect_updates and prelim_authselect_conf_profile.rc == 0 and prelim_authselect_conf_profile.stdout is match('custom/') }}"
+        discovered_pam_auth_dir: "{{ ('/etc/authselect/' ~ prelim_authselect_conf_profile.stdout | trim) if (amzn2023cis_allow_authselect_updates and prelim_authselect_conf_profile.rc == 0 and prelim_authselect_conf_profile.stdout is match('custom/')) else '/etc/pam.d' }}"
+
+- name: 4.5.x | AUDIT | Warn when a non custom authselect profile owns /etc/pam.d
+  when:
+    - amzn2023cis_rule_4_5_1 or amzn2023cis_rule_4_5_2 or amzn2023cis_rule_4_5_3 or amzn2023cis_rule_4_5_4
+    - prelim_authselect_conf_profile.rc == 0
+    - not discovered_pam_authselect_custom
+  tags:
+    - level1-server
+    - automated
+    - audit
+    - rule_4.5.1
+    - rule_4.5.2
+    - rule_4.5.3
+    - rule_4.5.4
+  block:
+    - name: 4.5.x | AUDIT | Warn when a non custom authselect profile owns /etc/pam.d | Message
+      ansible.builtin.debug:
+        msg:
+          - "Warning!! authselect profile {{ prelim_authselect_conf_profile.stdout | trim }} is selected and is not a custom profile used by this role"
+          - The 4.5.x changes are written to /etc/pam.d and will be overwritten the next time authselect applies its profile
+          - Use a custom profile instead, see amzn2023cis_authselect_custom_profile_create and amzn2023cis_authselect_custom_profile_select (4.4.1 and 4.4.2), with amzn2023cis_allow_authselect_updates true
+
+    - name: 4.5.x | AUDIT | Warn when a non custom authselect profile owns /etc/pam.d | Warn Count
+      ansible.builtin.import_tasks:
+        file: warning_facts.yml
+      vars:
+        warn_control_id: '4.5.x'
+
 - name: 4.5.1 | PATCH | Ensure password creation requirements are configured
   when: amzn2023cis_rule_4_5_1
   tags:
     - level1-server
+    - automated
     - patch
     - rule_4.5.1
     - NIST800-53R5_IA-5
@@ -19,35 +67,47 @@
 
     - name: 4.5.1 | PATCH | Ensure password creation requirements are configured | Set system-auth retry settings
       ansible.builtin.lineinfile:
-        path: /etc/pam.d/system-auth
+        path: '{{ discovered_pam_auth_dir }}/system-auth'
         regexp: ^password\s*requisite\s*pam_pwquality.so
         line: password    requisite     pam_pwquality.so try_first_pass local_users_only enforce_for_root retry=3
         insertbefore: ^#?password ?
+      notify: Authselect apply changes
 
-    - name: 4.5.1 | PATCH | Ensure password creation requirements are configured | Set system-auth retry settings
+    - name: 4.5.1 | PATCH | Ensure password creation requirements are configured | Set password-auth retry settings
       ansible.builtin.lineinfile:
-        path: /etc/pam.d/password-auth
+        path: '{{ discovered_pam_auth_dir }}/password-auth'
         regexp: ^password\s*requisite\s*pam_pwquality.so
         line: password    requisite     pam_pwquality.so try_first_pass local_users_only enforce_for_root retry=3
         insertbefore: ^#?password ?
+      notify: Authselect apply changes
 
 - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured
   when: amzn2023cis_rule_4_5_2
   tags:
     - level1-server
+    - automated
     - patch
     - rule_4.5.2
     - NIST800-53R5_AC-1
     - NIST800-53R5_AC-2
   block:
-    - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Set faillock.conf configs
+    - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Comment out faillock.conf deny values above the configured value or 0
+      ansible.builtin.replace:
+        path: /etc/security/faillock.conf
+        regexp: '^([ \t]*deny[ \t]*=[ \t]*(?!(?:{{ range(1, amzn2023cis_pam_faillock_deny | int + 1) | join("|") }})\b)\d+\b.*)$'
+        replace: '# \1'
+
+    - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Set faillock.conf deny when no compliant value is set
+      ansible.builtin.replace:
+        path: /etc/security/faillock.conf
+        regexp: '\A(?![\s\S]*^[ \t]*deny[ \t]*=[ \t]*(?:{{ range(1, amzn2023cis_pam_faillock_deny | int + 1) | join("|") }})\b)([\s\S]*?)\n?\Z'
+        replace: '\1\ndeny = {{ amzn2023cis_pam_faillock_deny }}\n'
+
+    - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Set faillock.conf unlock_time
       ansible.builtin.lineinfile:
         path: /etc/security/faillock.conf
-        regexp: '{{ item.regexp }}'
-        line: '{{ item.line }}'
-      loop:
-        - {regexp: '^\s*deny\s*=\s*[1-5]\b', line: 'deny = {{ amzn2023cis_pam_faillock_deny }}'}
-        - {regexp: '^\s*unlock_time\s*=\s*(0|9[0-9][0-9]|[1-9][0-9][0-9][0-9]+)\b', line: 'unlock_time = {{ amzn2023cis_pam_faillock_unlock_time }}'}
+        regexp: '^\s*unlock_time\s*=\s*(0|9[0-9][0-9]|[1-9][0-9][0-9][0-9]+)\b'
+        line: 'unlock_time = {{ amzn2023cis_pam_faillock_unlock_time }}'
 
     - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Set preauth
       ansible.builtin.lineinfile:
@@ -56,8 +116,9 @@
         line: auth    required     pam_faillock.so preauth silent audit deny={{ amzn2023cis_pam_faillock_deny }} unlock_time={{ amzn2023cis_pam_faillock_unlock_time }}
         insertafter: auth\s*(sufficient|required)\s*pam_env.so$
       loop:
-        - /etc/pam.d/system-auth
-        - /etc/pam.d/password-auth
+        - '{{ discovered_pam_auth_dir }}/system-auth'
+        - '{{ discovered_pam_auth_dir }}/password-auth'
+      notify: Authselect apply changes
     - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Set authfail
       ansible.builtin.lineinfile:
         path: '{{ item }}'
@@ -65,35 +126,40 @@
         line: auth    required     pam_faillock.so authfail audit deny={{ amzn2023cis_pam_faillock_deny }} unlock_time={{ amzn2023cis_pam_faillock_unlock_time }}
         insertbefore: auth\s*(sufficient|required)\s*pam_deny.so$
       loop:
-        - /etc/pam.d/system-auth
-        - /etc/pam.d/password-auth
+        - '{{ discovered_pam_auth_dir }}/system-auth'
+        - '{{ discovered_pam_auth_dir }}/password-auth'
+      notify: Authselect apply changes
 
     - name: 4.5.2 | PATCH | Ensure lockout for failed password attempts is configured | Load account faillock.so
       ansible.builtin.lineinfile:
         path: '{{ item }}'
-        regexp: ^account\s*(sufficient|required)\s*pam_faillock.so$
+        regexp: ^account\s*(sufficient|required)\s*pam_faillock.so(\s.*)?$
         line: account    required     pam_faillock.so
         insertbefore: ^account\s*(sufficient|required)\s*pam_unix.so$
       loop:
-        - /etc/pam.d/system-auth
-        - /etc/pam.d/password-auth
+        - '{{ discovered_pam_auth_dir }}/system-auth'
+        - '{{ discovered_pam_auth_dir }}/password-auth'
+      notify: Authselect apply changes
 
 - name: 4.5.3 | PATCH | Ensure password reuse is limited | pwquality
   when: amzn2023cis_rule_4_5_3
   tags:
     - level1-server
+    - automated
     - patch
     - rule_4.5.3
     - NIST800-53R5_IA-5
   ansible.builtin.lineinfile:
-    path: /etc/pam.d/system-auth
+    path: '{{ discovered_pam_auth_dir }}/system-auth'
     line: password    requisite     pam_pwhistory.so try_first_pass enforce_for_root retry=3 remember={{ amzn2023cis_pam_faillock_remember }}
     insertafter: ^password\s*requisite\s*pam_pwquality.so
+  notify: Authselect apply changes
 
 - name: 4.5.4 | PATCH | Ensure password hashing algorithm is SHA-512
   when: amzn2023cis_rule_4_5_4
   tags:
     - level1-server
+    - automated
     - patch
     - rule_4.5.4
     - NIST800-53R5_IA-5
@@ -112,12 +178,14 @@
 
     - name: 4.5.4 | PATCH | Ensure password hashing algorithm is SHA-512 | password-auth
       ansible.builtin.replace:
-        path: /etc/pam.d/password-auth
+        path: '{{ discovered_pam_auth_dir }}/password-auth'
         regexp: ^password\s*sufficient\s*pam_unix.so.*$
         replace: password    sufficient    pam_unix.so sha512 shadow try_first_pass use_authtok remember={{ amzn2023cis_pam_faillock_remember }}
+      notify: Authselect apply changes
 
     - name: 4.5.4 | PATCH | Ensure password hashing algorithm is SHA-512 | system-auth
       ansible.builtin.replace:
-        path: /etc/pam.d/system-auth
+        path: '{{ discovered_pam_auth_dir }}/system-auth'
         regexp: ^password\s*sufficient\s*pam_unix.so.*$
         replace: password    sufficient     pam_unix.so sha512 shadow try_first_pass use_authtok remember={{ amzn2023cis_pam_faillock_remember }}
+      notify: Authselect apply changes

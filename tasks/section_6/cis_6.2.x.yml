@@ -4,13 +4,18 @@
   when: amzn2023cis_rule_6_2_1
   tags:
     - level1-server
+    - automated
     - patch
     - accounts
     - rule_6.2.1
     - NIST800-53R5_IA-5
   block:
     - name: 6.2.1 | AUDIT | Ensure accounts in /etc/passwd use shadowed passwords | discover
-      ansible.builtin.shell: awk -F':' '($2 != "x" ) { print $1 " is not set to shadowed passwords "}' /etc/passwd
+      ansible.builtin.shell: |
+        set -o pipefail
+        awk -F':' '($2 != "x" ) { print $1 " is not set to shadowed passwords "}' /etc/passwd
+      args:
+        executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
       check_mode: false
       register: discovered_shadow_passwds
@@ -40,16 +45,17 @@
 
 - name: 6.2.2 | PATCH | Ensure /etc/shadow password fields are not empty
   when:
-    - prelim_empty_password_accounts.rc
+    - prelim_empty_password_accounts.stdout_lines | length > 0
     - amzn2023cis_rule_6_2_2
   tags:
     - level1-server
+    - automated
     - patch
     - accounts
     - rule_6.2.2
     - NIST800-53R5_IA-5
   ansible.builtin.command: passwd -l {{ item }}
-  changed_when: false
+  changed_when: true
   failed_when: false
   loop: '{{ prelim_empty_password_accounts.stdout_lines }}'
 
@@ -57,6 +63,7 @@
   when: amzn2023cis_rule_6_2_3
   tags:
     - level1-server
+    - automated
     - audit
     - accounts
     - groups
@@ -95,6 +102,7 @@
     - amzn2023cis_rule_6_2_4
   tags:
     - level1-server
+    - automated
     - audit
     - accounts
     - users
@@ -108,7 +116,7 @@
     - name: 6.2.4 | AUDIT | Ensure no duplicate UIDs exist | Check for duplicate UIDs
       ansible.builtin.shell: |
         set -o pipefail
-        pwck -r | awk -F: '{if ($3 in uid) print $1 ; else uid[$3]}' /etc/passwd
+        awk -F: '{if ($3 in uid) print $1 ; else uid[$3]}' /etc/passwd
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -132,6 +140,7 @@
   when: amzn2023cis_rule_6_2_5
   tags:
     - level1-server
+    - automated
     - audit
     - accounts
     - groups
@@ -145,7 +154,7 @@
     - name: 6.2.5 | AUDIT | Ensure no duplicate GIDs exist | Check for duplicate GIDs
       ansible.builtin.shell: |
         set -o pipefail
-        pwck -r | awk -F: '{if ($3 in users) print $1 ; else users[$3]}' /etc/group
+        awk -F: '{if ($3 in users) print $1 ; else users[$3]}' /etc/group
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -169,6 +178,7 @@
   when: amzn2023cis_rule_6_2_6
   tags:
     - level1-server
+    - automated
     - audit
     - accounts
     - users
@@ -182,7 +192,7 @@
     - name: 6.2.6 | AUDIT | Ensure no duplicate user names exist | Check for duplicate User Names
       ansible.builtin.shell: |
         set -o pipefail
-        pwck -r | awk -F: '{if ($1 in users) print $1 ; else users[$1]}' /etc/passwd
+        awk -F: '{if ($1 in users) print $1 ; else users[$1]}' /etc/passwd
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -206,6 +216,7 @@
   when: amzn2023cis_rule_6_2_7
   tags:
     - level1-server
+    - automated
     - audit
     - accounts
     - groups
@@ -243,6 +254,7 @@
   when: amzn2023cis_rule_6_2_8
   tags:
     - level1-server
+    - automated
     - patch
     - paths
     - rule_6.2.8
@@ -279,7 +291,7 @@
     - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Check for empty dirs
       ansible.builtin.shell: |
         set -o pipefail
-        echo {{ root_paths }} | grep -q "::" && echo "roots path contains a empty directory (::)"
+        echo "{{ root_paths }}" | grep -q "::" && echo "roots path contains a empty directory (::)"
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -290,7 +302,7 @@
     - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Check for trailing ':'
       ansible.builtin.shell: |
         set -o pipefail
-        {{ root_paths }} | cut -d= -f2 | grep -q ":$" && echo "roots path contains a trailing (:)"
+        echo "{{ root_paths }}" | grep -q ":$" && echo "roots path contains a trailing (:)"
       args:
         executable: "{{ amzn2023cis_shell_executable }}"
       changed_when: false
@@ -303,8 +315,9 @@
         - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Check for owner and permissions
           ansible.builtin.stat:
             path: '{{ item }}'
+            follow: true
           register: discovered_root_path_perms
-          loop: '{{ discovered_root_paths_split.stdout_lines }}'
+          loop: "{{ discovered_root_paths_split.stdout_lines | reject('in', ['', '.']) | list }}"
 
         - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Set permissions
           when:
@@ -317,17 +330,38 @@
             owner: root
             group: root
             mode: u+x,go-w
-            follow: false
+            follow: true
           loop: '{{ discovered_root_path_perms.results }}'
           loop_control:
             label: '{{ item }}'
 
+    - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Warn on PATH issues
+      when: >-
+        discovered_empty_root_paths.stdout | length > 0 or
+        discovered_root_path_trailing_colon.stdout | length > 0 or
+        '.' in discovered_root_paths_split.stdout_lines or
+        discovered_root_paths_split.stdout_lines | reject('in', ['', '.']) | difference(discovered_root_path_perms.results | selectattr('stat.exists') | selectattr('stat.isdir') | map(attribute='item') | list) | length > 0
+      block:
+        - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Warn on PATH issues | Message
+          ansible.builtin.debug:
+            msg:
+              - "Warning!! root's PATH needs attention, correct or justify each item"
+              - "{{ discovered_empty_root_paths.stdout_lines + discovered_root_path_trailing_colon.stdout_lines + (['roots path contains the current directory (.)'] if '.' in discovered_root_paths_split.stdout_lines else []) }}"
+              - "Not a directory: {{ discovered_root_paths_split.stdout_lines | reject('in', ['', '.']) | difference(discovered_root_path_perms.results | selectattr('stat.exists') | selectattr('stat.isdir') | map(attribute='item') | list) }}"
+
+        - name: 6.2.8 | AUDIT | Ensure root PATH Integrity | Warn on PATH issues | Warn Count
+          ansible.builtin.import_tasks:
+            file: warning_facts.yml
+          vars:
+            warn_control_id: '6.2.8'
+
 - name: 6.2.9 | PATCH | Ensure root is the only UID 0 account
   when:
-    - prelim_uid_zero_accounts_except_root.rc
+    - prelim_uid_zero_accounts_except_root.stdout_lines | length > 0
     - amzn2023cis_rule_6_2_9
   tags:
     - level1-server
+    - automated
     - patch
     - accounts
     - users
@@ -337,15 +371,31 @@
     - NIST800-53R5_CM-6
     - NIST800-53R5_CM-7
     - NIST800-53R5_IA-5
-  ansible.builtin.command: passwd -l {{ item }}
-  changed_when: false
-  failed_when: false
-  loop: '{{ prelim_uid_zero_accounts_except_root.stdout_lines }}'
+  block:
+    - name: 6.2.9 | PATCH | Ensure root is the only UID 0 account | Lock other UID 0 accounts
+      ansible.builtin.user:
+        name: '{{ item }}'
+        password_lock: true
+        create_home: false
+      loop: '{{ prelim_uid_zero_accounts_except_root.stdout_lines }}'
+
+    - name: 6.2.9 | AUDIT | Ensure root is the only UID 0 account | Warn on other UID 0 accounts
+      ansible.builtin.debug:
+        msg:
+          - Warning!! These accounts have UID 0 and have been locked, remove them or assign a new UID
+          - '{{ prelim_uid_zero_accounts_except_root.stdout_lines }}'
+
+    - name: 6.2.9 | AUDIT | Ensure root is the only UID 0 account | Warn Count
+      ansible.builtin.import_tasks:
+        file: warning_facts.yml
+      vars:
+        warn_control_id: '6.2.9'
 
 - name: 6.2.10 | PATCH | Ensure local interactive user home directories are configured
   when: amzn2023cis_rule_6_2_10
   tags:
     - level1-server
+    - automated
     - patch
     - users
     - rule_6.2.10
@@ -363,11 +413,17 @@
         group: '{{ item.gid }}'
         mode: 'g-w,o-rwx'
       register: discovered_home_dirs
-      loop: "{{ prelim_captured_passwd_data | selectattr('uid', '>=', min_int_uid | int) | selectattr('uid', '<=', max_int_uid | int) | list }}"
+      loop: "{{ prelim_captured_passwd_data | selectattr('uid', '>=', min_int_uid | int) | selectattr('uid', '<=', max_int_uid | int) | selectattr('id', 'in', prelim_interactive_usernames.stdout_lines) | rejectattr('dir', 'equalto', '/') | list }}"
       loop_control:
         label: '{{ item.id }}'
 
-      # set default ACLs so the homedir has an effective umask of 0027
+    - name: 6.2.10 | AUDIT | Ensure local interactive user home directories are configured | Find existing home directories
+      when: not system_is_container
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      register: discovered_interactive_homes
+      loop: "{{ prelim_interactive_users_home.stdout_lines | reject('equalto', '/') | list }}"
+
     - name: 6.2.10 | PATCH | Ensure local interactive user home directories are configured | Set group ACL
       when: not system_is_container
       ansible.posix.acl:
@@ -376,7 +432,7 @@
         etype: group
         permissions: rx
         state: present
-      loop: '{{ prelim_interactive_users_home.stdout_lines }}'
+      loop: "{{ discovered_interactive_homes.results | default([]) | selectattr('stat.isdir', 'defined') | selectattr('stat.isdir') | map(attribute='item') | list }}"
 
     - name: 6.2.10 | PATCH | Ensure local interactive user home directories are configured | Set other ACL
       when: not system_is_container
@@ -386,12 +442,13 @@
         etype: other
         permissions: 0
         state: present
-      loop: '{{ prelim_interactive_users_home.stdout_lines }}'
+      loop: "{{ discovered_interactive_homes.results | default([]) | selectattr('stat.isdir', 'defined') | selectattr('stat.isdir') | map(attribute='item') | list }}"
 
 - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured
   when: amzn2023cis_rule_6_2_11
   tags:
     - level1-server
+    - automated
     - patch
     - users
     - permissions
@@ -412,7 +469,7 @@
         file_type: file
       register: discovered_user_dot_files
 
-    - name: 6.2.11 | AUDIT | Ensure local interactive user dot files access is configured | update permissions
+    - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | update permissions
       ansible.builtin.file:
         path: '{{ item.path }}'
         mode: go-w
@@ -421,12 +478,52 @@
       loop_control:
         label: '{{ item.path }}'
 
-    - name: 6.2.11 | AUDIT | Ensure local interactive user dot files access is configured | remove other dot file
+    - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | Ownership and mode
+      when: amzn2023cis_dotperm_ansiblemanaged
+      block:
+        - name: 6.2.11 | AUDIT | Ensure local interactive user dot files access is configured | Find dot files in interactive homes
+          when: prelim_interactive_users_home.stdout_lines | reject('equalto', '/') | list | length > 0
+          ansible.builtin.shell: |
+            set -o pipefail
+            find {{ prelim_interactive_users_home.stdout_lines | reject('equalto', '/') | unique | map('quote') | join(' ') }} -xdev -name ".*" -type f
+          args:
+            executable: "{{ amzn2023cis_shell_executable }}"
+          changed_when: false
+          failed_when: discovered_homedir_hidden_files.rc not in [ 0, 1 ]
+          check_mode: false
+          register: discovered_homedir_hidden_files
+
+        - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | Set mode on .bash_history and .netrc
+          when: item | basename in ['.bash_history', '.netrc']
+          ansible.builtin.file:
+            path: '{{ item }}'
+            mode: u-x,go-rwx
+          failed_when: discovered_dot_bash_history_to_change.state not in ['file', 'absent']
+          register: discovered_dot_bash_history_to_change
+          loop: "{{ discovered_homedir_hidden_files.stdout_lines | default([]) }}"
+
+        - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | Set mode on dot files
+          ansible.builtin.file:
+            path: '{{ item }}'
+            mode: u-x,go-wx
+          failed_when: discovered_dot_mode_to_change.state not in ['file', 'absent']
+          register: discovered_dot_mode_to_change
+          loop: "{{ discovered_homedir_hidden_files.stdout_lines | default([]) }}"
+
+        - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | Set ownership on dot files
+          ansible.builtin.file:
+            path: '{{ item }}'
+            owner: "{{ prelim_captured_passwd_data | selectattr('dir', 'equalto', dot_file_home) | map(attribute='uid') | first | default(omit) }}"
+            group: "{{ prelim_captured_passwd_data | selectattr('dir', 'equalto', dot_file_home) | map(attribute='gid') | first | default(omit) }}"
+          vars:
+            dot_file_home: "{% set ns = namespace(home='') %}{% for h in prelim_interactive_users_home.stdout_lines %}{% if item.startswith(h ~ '/') and h | length > ns.home | length %}{% set ns.home = h %}{% endif %}{% endfor %}{{ ns.home }}"
+          failed_when: discovered_dot_ownership_to_change.state not in ['file', 'absent']
+          register: discovered_dot_ownership_to_change
+          loop: "{{ discovered_homedir_hidden_files.stdout_lines | default([]) }}"
+
+    - name: 6.2.11 | PATCH | Ensure local interactive user dot files access is configured | remove other dot file
       when: amzn2023cis_remove_other_dot_files
       ansible.builtin.file:
         path: '{{ item }}'
         state: absent
-      loop:
-        - '{{ prelim_interactive_users_home.stdout_lines }}/.netrc'
-        - '{{ prelim_interactive_users_home.stdout_lines }}/.rhosts'
-        - '{{ prelim_interactive_users_home.stdout_lines }}/.forward'
+      loop: "{{ prelim_interactive_users_home.stdout_lines | product(['.netrc', '.rhost', '.rhosts', '.forward']) | map('join', '/') | list }}"
